@@ -1,6 +1,8 @@
 // Every texture and 3D model is made here with code, so there are no image files to load.
 import * as T from "../../assets/vendor/three.min.js";
 import { ITEMS, MATERIALS, BLOCKS, GEAR, MONSTERS, VARIANTS, CROPS } from "./data.js";
+import { EXTRA_BLOCKS, EXTRA_GEAR, EXTRA_ITEMS, EXTRA_SHOTS, EARNED_HATS } from "./models-extra.js";
+import { OUTFITS, SKINS } from "./cosmetics.js";
 
 const TAU = Math.PI * 2;
 export function shade(hex, f) { // f < 0 darker, f > 0 lighter
@@ -157,7 +159,7 @@ function mesh(geometry, material) {
 }
 const sculptCache = new Map();
 // Turns a list of coloured parts into as few meshes as possible. "cacheKey" shares the geometry.
-function sculpt(cacheKey, parts) {
+export function sculpt(cacheKey, parts) {
   if (!sculptCache.has(cacheKey)) {
     const by = {};
     for (const p of parts()) (by[p[5] || "matte"] ||= []).push(p);
@@ -223,6 +225,7 @@ const OWN_PARTS = {
   coop: () => ({ body: [["box", [.86, .1, .8, .02], [0, .08, 0], [0, 0, 0], WOOD], ["box", [.76, .5, .66, .03], [0, .38, -.03], [0, 0, 0], "#b98a55"], ["cyl", [.16, .16, .03, 14], [0, .4, .31], [TAU / 4, 0, 0], "#2a1a10"], ...[-1, 1].map((q) => ["box", [.56, .07, .84, .02], [q * .22, .76, -.03], [0, 0, q * -.62], "#a33a2c"]), ["ball", [.12, .11, .12], [0, .39, .33], [0, 0, 0], "#fbfaf4"], ["ball", [.08], [0, .5, .37], [0, 0, 0], "#fbfaf4"], ["cone", [.03, .08, 5], [0, .49, .47], [TAU / 4, 0, 0], "#f2a02a"], ["ball", [.02, .05, .04], [0, .59, .37], [0, 0, 0], "#d9303a"], ...[-1, 1].map((q) => ["ball", [.014], [q * .045, .52, .44], [0, 0, 0], "#111111"]), ["box", [.24, .03, .26, .01], [0, .1, .47], [.4, 0, 0], WOOD]] }),
   hammock: () => ({ body: [...[-1, 1].map((q) => ["cyl", [.045, .055, .8, 8], [q * .43, .4, 0], [0, 0, q * -.12], WOOD]), ...[-3, -2, -1, 0, 1, 2, 3].map((i) => ["box", [.125, .03, .52, .01], [i * .115, .24 + i * i * .03, 0], [0, 0, i * .2], i % 2 ? "#f3ead6" : "#d97a4a"]), ["ball", [.09, .06, .18], [-.3, .52, 0], [0, 0, -.5], "#2f9bd6"], ...[-1, 1].map((q) => ["cyl", [.012, .012, .2, 5], [q * .4, .6, 0], [0, 0, q * .5], "#c7b283"])] }),
 };
+Object.assign(OWN_PARTS, EXTRA_BLOCKS);
 const formCache = {};
 export function makeBlock(id) {
   const def = BLOCKS[id], group = new T.Group();
@@ -320,6 +323,7 @@ const ITEM_PARTS = {
   seeds: (c) => [["ball", [.16, .18, .13], [0, .17, 0], [0, 0, 0], "#c2a878"], ["cyl", [.09, .05, .08, 10], [0, .36, 0], [0, 0, 0], "#b1966a"], ["ring", [.065, .02], [0, .325, 0], [TAU / 4, 0, 0], "#8b5a2b"], ["ball", [.075, .075, .03], [0, .17, .125], [0, 0, 0], c, "wet"], ["ball", [.03, .04, .025], [.2, .04, .12], [0, 0, .5], c], ["ball", [.03, .04, .025], [-.17, .04, .16], [0, 0, -.5], c]],
   bowl: (c) => [["dome", [.24, .19, .24], [0, .2, 0], [Math.PI, 0, 0], "#8a5c36"], ["ring", [.235, .022], [0, .2, 0], [TAU / 4, 0, 0], "#a87345"], ["cyl", [.22, .22, .03, 18], [0, .195, 0], [0, 0, 0], c, "wet"], ["ball", [.05, .03, .05], [.07, .22, .05], [0, 0, 0], shade(c, .4), "wet"], ["ball", [.04, .025, .04], [-.08, .215, -.03], [0, 0, 0], "#5a9440"], ["ball", [.045, .03, .045], [-.03, .22, .11], [0, 0, 0], shade(c, -.25), "wet"]],
 };
+Object.assign(ITEM_PARTS, EXTRA_ITEMS);
 export const makeItem = (id) => sculpt(`item ${id}`, () => ITEM_PARTS[ITEMS[id].shape](ITEMS[id].color));
 
 /* ---------- Weapons and armor ---------- */
@@ -346,6 +350,7 @@ const GEAR_LOOKS = {
   vampireTooth: () => [["ring", [.16, .014], [0, .34, 0], [0, 0, 0], "#5a3a20"], ["cone", [.07, .28, 8], [0, .1, .02], [Math.PI, 0, 0], "#fffbe8", "wet"], ["cyl", [.075, .07, .06, 8], [0, .25, .02], [0, 0, 0], GOLD, "metal"], ["ball", [.03], [0, .02, .05], [0, 0, 0], "#c1121f", "wet"]],
   starCompass: (c) => [["cyl", [.21, .21, .07, 22], [0, .21, 0], [TAU / 4 - .3, 0, 0], GOLD, "metal"], ["cyl", [.17, .17, .075, 22], [0, .21, .003], [TAU / 4 - .3, 0, 0], "#1b2c55"], ["cone", [.035, .14, 4], [.03, .27, .06], [-.3, 0, -.5], "#ff5b4a", "glow"], ["cone", [.035, .14, 4], [-.03, .15, .025], [-.3, 0, Math.PI - .5], c, "glow"]],
 };
+Object.assign(GEAR_LOOKS, EXTRA_GEAR);
 export function makeGear(id) { // weapons point up, with the hand at (0, 0, 0)
   const g = GEAR[id], c = ITEMS[g.mat].color, s = { wood: "matte", stone: "matte", crystal: "wet" }[g.mat] || "metal";
   return sculpt(`gear ${id}`, () => GEAR_LOOKS[id]?.(c) || ({
@@ -400,8 +405,11 @@ const HAT = {
   "Rubber duck": () => [["ball", [.13, .1, .16], [0, .29, -.02], [0, 0, 0], "#ffd02e", "wet"], ["ball", [.09], [0, .42, .06], [0, 0, 0], "#ffd02e", "wet"], ["ball", [.045, .02, .05], [0, .4, .15], [0, 0, 0], "#f2812a", "wet"], ...[-1, 1].map((q) => ["ball", [.016], [q * .04, .445, .13], [0, 0, 0], "#111111"])],
   Crown: () => [["cyl", [.17, .15, .1, 14], [0, .23, 0], [0, 0, 0], GOLD, "metal"], ...[0, 1, 2, 3, 4].map((i) => ["cone", [.05, .13, 5], [Math.sin(i * TAU / 5) * .13, .33, Math.cos(i * TAU / 5) * .13], [0, 0, 0], GOLD, "metal"]), ["ball", [.03], [0, .23, .16], [0, 0, 0], "#e2323b", "glow"]],
 };
-export function makePlayer(style) {
-  const look = fixLook(style), SKIN = STYLE.skin[look.skin], SHIRT = STYLE.shirt[look.shirt], PANTS = STYLE.pants[look.pants], id = Object.values(look).join("."), hair = STYLE.hairColor[look.hairColor];
+Object.assign(HAT, EARNED_HATS);
+// dress: clothes you earned, { outfit, hat }. They go over your own look.
+export function makePlayer(style, dress = {}) {
+  const look = fixLook(style), outfit = Object.hasOwn(OUTFITS, dress.outfit || "") ? OUTFITS[dress.outfit] : null, hat = Object.hasOwn(EARNED_HATS, dress.hat || "") ? dress.hat : STYLE.hat[look.hat];
+  const SKIN = STYLE.skin[look.skin], SHIRT = outfit?.shirt || STYLE.shirt[look.shirt], PANTS = outfit?.pants || STYLE.pants[look.pants], id = `${Object.values(look).join(".")} ${outfit ? dress.outfit : ""} ${hat}`, hair = STYLE.hairColor[look.hairColor];
   const g = new T.Group(), u = g.userData;
   u.body = new T.Group(); g.add(u.body);
   u.body.add(sculpt(`player body ${id}`, () => [
@@ -410,14 +418,16 @@ export function makePlayer(style) {
     ["box", [.11, .035, .02, .005], [.08, .6, .128], [0, 0, .5], SKIN], ["box", [.09, .03, .02, .005], [-.1, .48, .128], [0, 0, -.7], SKIN], ["box", [.13, .035, .02, .005], [.02, .55, -.128], [0, 0, -.4], SKIN],
     ["box", [.1, .1, .015, .004], [-.09, .61, .128], [0, 0, .15], "#7a5a48"], ["box", [.09, .08, .015, .004], [.1, .35, .125], [0, 0, -.2], "#7b6a4c"], ["ring", [.185, .022], [0, .4, 0], [TAU / 4, 0, 0], "#b59a63"],
     ["cyl", [.075, .08, .08, 10], [0, .73, 0], [0, 0, 0], SKIN], ...[-1, 1].map((q) => ["ball", [.1, .09, .1], [q * .21, .64, 0], [0, 0, 0], SHIRT]),
+    ...(outfit ? [["box", [.42, .07, .28, .03], [0, .42, 0], [0, 0, 0], outfit.trim, outfit.shine], ["box", [.08, .3, .02, .008], [0, .55, .132], [0, 0, 0], outfit.trim, outfit.shine], ...[-1, 1].map((q) => ["ball", [.12, .06, .12], [q * .22, .7, 0], [0, 0, 0], outfit.trim, outfit.shine])] : []),
   ]));
+  if (outfit?.cape) { u.cape = new T.Group(); u.cape.position.set(0, .7, -.15); u.cape.add(sculpt(`cape ${dress.outfit}`, () => [["box", [.46, .28, .03, .012], [0, -.14, -.02], [.1, 0, 0], outfit.cape], ["box", [.54, .3, .03, .012], [0, -.38, -.06], [.2, 0, 0], outfit.cape], ["box", [.56, .04, .035, .01], [0, -.52, -.09], [.2, 0, 0], outfit.trim, outfit.shine]])); u.body.add(u.cape); }
   u.head = new T.Group(); u.head.position.y = .88; u.body.add(u.head);
   u.head.add(sculpt(`player head ${id}`, () => [
     ["ball", [.2, .21, .2], [0, .02, 0], [0, 0, 0], SKIN], ["ball", [.035, .035, .04], [0, -.01, .2], [0, 0, 0], shade(SKIN, -.08)], ...[-1, 1].flatMap((q) => [["ball", [.045, .05, .03], [q * .075, .04, .175], [0, 0, 0], "#f4f1ea", "wet"], ["ball", [.024, .03, .02], [q * .075, .04, .197], [0, 0, 0], "#2a1d15", "wet"], ["box", [.08, .02, .02, .005], [q * .075, .1, .19], [0, 0, q * -.12], shade(hair, -.1)], ["ball", [.03, .045, .03], [q * .2, .01, 0], [0, 0, 0], SKIN]]),
     ["box", [.08, .014, .02, .004], [0, -.085, .18], [0, 0, 0], "#7a3f33"], ...FACE[STYLE.face[look.face]](hair),
   ]));
   // A hat covers the top of your hair; a helmet covers everything.
-  u.hair = sculpt(`player hair ${id}`, () => [...(look.hat && !["Long"].includes(STYLE.hair[look.hair]) ? [["ball", [.205, .1, .205], [0, .02, -.025], [0, 0, 0], STYLE.hair[look.hair] === "Bald" ? SKIN : hair]] : HAIR[STYLE.hair[look.hair]](hair)), ...HAT[STYLE.hat[look.hat]]()]);
+  u.hair = sculpt(`player hair ${id}`, () => [...(hat !== "Nothing" && !["Long"].includes(STYLE.hair[look.hair]) ? [["ball", [.205, .1, .205], [0, .02, -.025], [0, 0, 0], STYLE.hair[look.hair] === "Bald" ? SKIN : hair]] : HAIR[STYLE.hair[look.hair]](hair)), ...HAT[hat]()]);
   u.head.add(u.hair);
   u.legs = [-1, 1].map((q) => { const l = new T.Group(); l.position.set(q * .1, .27, 0); l.add(sculpt(`player leg ${id}`, () => [["cyl", [.085, .07, .17, 9], [0, -.06, 0], [0, 0, 0], PANTS], ...[0, 1, 2, 3].map((i) => ["cone", [.035, .07, 3], [Math.sin(i * 1.57) * .055, -.17, Math.cos(i * 1.57) * .055], [Math.PI, i, 0], PANTS]), ["cyl", [.05, .045, .12, 8], [0, -.17, 0], [0, 0, 0], SKIN], ["ball", [.065, .04, .11], [0, -.23, .035], [0, 0, 0], SKIN]])); g.add(l); return l; });
   u.hands = [-1, 1].map((q) => { const h = new T.Group(); h.add(sculpt(`player fist ${id}`, () => [["ball", [.095, .09, .1], [0, 0, 0], [0, 0, 0], SKIN], ...[-1, 0, 1].map((i) => ["ball", [.03, .035, .035], [i * .045, .015, .08], [0, 0, 0], shade(SKIN, .06)]), ["cyl", [.05, .055, .07, 8], [0, 0, -.09], [TAU / 4, 0, 0], "#d6ccb4"]])); h.position.set(q * .29, .45, .08); g.add(h); return h; });
@@ -427,10 +437,10 @@ export function makePlayer(style) {
 
 /* ---------- Your own flag ---------- */
 export const FLAG = { w: 96, h: 64 };
-export function paintFlag(canvas, flag = {}) { // your drawing with your name under it
+export function paintFlag(canvas, flag = {}, trim = "") { // your drawing with your name under it. trim: a border you earned
   const c = canvas.getContext("2d"), W = canvas.width = 384, H = canvas.height = 256;
   c.imageSmoothingEnabled = false; c.fillStyle = "#f3ead6"; c.fillRect(0, 0, W, H);
-  const name = () => { if (!flag.name) return; c.font = "900 46px 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif"; c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = 12; c.strokeStyle = "#1c1216"; c.strokeText(flag.name, W / 2, H - 20, W - 24); c.fillStyle = "#ffffff"; c.fillText(flag.name, W / 2, H - 20, W - 24); };
+  const name = () => { if (trim) { c.strokeStyle = trim; c.lineWidth = 26; c.strokeRect(0, 0, W, H); c.strokeStyle = "#1c121660"; c.lineWidth = 3; c.strokeRect(14, 14, W - 28, H - 28); } if (!flag.name) return; c.font = "900 46px 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif"; c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = 12; c.strokeStyle = "#1c1216"; c.strokeText(flag.name, W / 2, H - 20, W - 24); c.fillStyle = "#ffffff"; c.fillText(flag.name, W / 2, H - 20, W - 24); };
   if (flag.art) { const i = new Image(); i.onload = () => { c.drawImage(i, 0, 0, W, H); name(); canvas.changed?.(); }; i.src = flag.art; }
   else { // until you draw your own: a duck skull
     c.fillStyle = "#22262e"; c.fillRect(0, 0, W, H); c.fillStyle = "#ffd02e";
@@ -439,10 +449,10 @@ export function paintFlag(canvas, flag = {}) { // your drawing with your name un
   }
   name();
 }
-export function makeFlag(flag, side = 1) { // side: which way it blows, -1 is left
+export function makeFlag(flag, side = 1, trim = "") { // side: which way it blows, -1 is left
   const g = new T.Group(), canvas = document.createElement("canvas"), t = new T.CanvasTexture(canvas); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
   canvas.changed = () => { t.needsUpdate = true; };
-  paintFlag(canvas, flag); t.needsUpdate = true;
+  paintFlag(canvas, flag, trim); t.needsUpdate = true;
   g.add(sculpt("flag pole", () => [["cyl", [.05, .07, 3.3, 10], [0, 1.45, 0], [0, 0, 0], "#7a5535"], ["ball", [.1], [0, 3.15, 0], [0, 0, 0], GOLD, "metal"], ...[1.95, 3].map((y) => ["ring", [.07, .02], [0, y, 0], [TAU / 4, 0, 0], "#c7b283"]), ["ring", [.09, .04], [0, .1, 0], [TAU / 4, 0, 0], "#c7b283"]]));
   const cloth = new T.Mesh(new T.PlaneGeometry(1.65, 1.1, 14, 6), new T.MeshStandardMaterial({ map: t, side: T.DoubleSide, roughness: .9 }));
   cloth.geometry.translate(.86 * side, 0, 0); cloth.position.set(.04 * side, 2.48, 0); cloth.castShadow = true; g.add(cloth);
@@ -451,7 +461,9 @@ export function makeFlag(flag, side = 1) { // side: which way it blows, -1 is le
   g.userData.dispose = () => { t.dispose(); cloth.geometry.dispose(); cloth.material.dispose(); };
   return g;
 }
-export function dressPlayer(player, wear) {
+const skinMaterials = {};
+const skinOf = (id) => skinMaterials[id] ||= new T.MeshStandardMaterial({ vertexColors: true, roughness: .3, metalness: .6, color: SKINS[id].color, emissive: SKINS[id].glow, emissiveIntensity: SKINS[id].power });
+export function dressPlayer(player, wear, skin) {
   const u = player.userData;
   for (const slot of ["weapon", "helmet", "chest", "boots"]) {
     const id = wear[slot];
@@ -461,6 +473,7 @@ export function dressPlayer(player, wear) {
     if (id && slot === "boots") for (const leg of u.legs) { const b = bootGeo(id); b.position.y = -.02; leg.add(b); objects.push(b); }
     else if (id) {
       const o = makeGear(id);
+      if (slot === "weapon" && SKINS[skin]) o.traverse((q) => { if (q.isMesh) q.material = skinOf(skin); });
       if (slot === "weapon") { o.rotation.x = GEAR[id].kind === "bow" && id !== "iceStaff" ? 0 : .9; u.hands[1].add(o); }
       if (slot === "helmet") { o.position.y = 0; u.head.add(o); }
       if (slot === "chest") { o.position.y = .33; u.body.add(o); }
@@ -612,7 +625,8 @@ export function moveLimbs(g, t, pace = 1) {
     else l.o.rotation[l.axis] = b["xyz".indexOf(l.axis)] + v;
   }
 }
-export const makeShot = (kind) => ITEMS[kind] ? makeItem(kind) : sculpt(`shot ${kind}`, () => ({
+export const makeShot = (kind) => ITEMS[kind] && !EXTRA_SHOTS[kind] ? makeItem(kind) : sculpt(`shot ${kind}`, () => ({
+  ...EXTRA_SHOTS, bolt: [["ring", [.95, .035], [0, 0, 0], [TAU / 4, 0, 0], "#ffe27a", "glow"], ["ring", [.55, .025], [0, 0, 0], [TAU / 4, 0, 0], "#ffffff", "glow"]],
   arrow: [["cyl", [.018, .018, .5, 6], [0, 0, 0], [TAU / 4, 0, 0], "#a87843"], ["cone", [.04, .12, 6], [0, 0, .3], [TAU / 4, 0, 0], "#aeb4ba", "metal"], ["box", [.09, .01, .1], [0, 0, -.22], [0, 0, 0], "#e8e2cf"]],
 coconut: [["ball", [.14], [0, 0, 0], [0, 0, 0], "#6d4527"], ...[-1, 0, 1].map((i) => ["ball", [.022], [i * .04, .05 + (i ? 0 : -.05), .13], [0, 0, 0], "#2a1a10"])],
   pebble: [["ball", [.08, .07, .08], [0, 0, 0], [0, 0, 0], "#85888c"]],

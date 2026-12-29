@@ -52,7 +52,11 @@ export function createGame(seed = Math.floor(Math.random() * 2 ** 31), looks = [
 }
 
 export const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
-export const count = (S, what, n = 1) => { S.tally[what] = (S.tally[what] || 0) + n; }; // everything that achievements look at
+const SHARED = new Set(["nights", "bosses", "campaigns"]); // also counted apart when you do it with a friend
+export const count = (S, what, n = 1) => { // everything that achievements look at
+  S.tally[what] = (S.tally[what] || 0) + n;
+  if (SHARED.has(what) && S.players.filter((p) => !p.away).length > 1) S.tally[`coop.${what}`] = (S.tally[`coop.${what}`] || 0) + n;
+};
 // How strong monsters are: the night, or in the Campaign the part of the sea you are in.
 export const level = (S) => S.sea ? S.sea.threat : S.night;
 export const fail = (S, p, text) => { emit(S, "no", { who: p.id, text }); return false; };
@@ -68,7 +72,7 @@ function spend(S, id, n = 1) {
 }
 export const pay = (S, cost) => { for (const [id, n] of Object.entries(cost)) spend(S, id, n); };
 export function give(S, id, n = 1, p = S.players[0]) {
-  S.items[id] = have(S, id) + n; S.seen.add(id);
+  S.items[id] = have(S, id) + n; S.seen.add(id); if (id === "star") count(S, "stars", n);
   if (ITEMS[id].heal && !p.bar.some((b) => ITEMS[b]?.heal)) { const i = p.bar.indexOf(null); if (i >= 0) p.bar[i] = id; } // your first food goes in by itself
 }
 export const blockAt = (S, x, y) => S.blocks.get(key(x, y));
@@ -90,7 +94,7 @@ function refreshStats(p) {
 // A blueprint for everybody in this game. It also goes to their accounts.
 export function unlock(S, id) {
   if (S.cheat || S.mode === "versus" || S.bps.includes(id)) return;
-  S.bps.push(id); count(S, "blueprints"); emit(S, "blueprint", { id });
+  S.bps.push(id); (S.learned ||= []).push(id); count(S, "blueprints"); emit(S, "blueprint", { id });
 }
 
 /* ---------- Hotbar: only what is in here can be used ---------- */
@@ -209,7 +213,7 @@ const ACTIONS = {
     if (def.form === "floor") S.floor.set(key(x, y), 1);
     else { const max = Math.round(def.hp * p.stats.blockHp); S.blocks.set(key(x, y), { id: S.nextId++, type: id, x, y, lvl: 1, hp: max, max, cd: 0, crop: null, by: p.id, rot: rot & 3 }); }
     S.made[`put ${id}`] = (S.made[`put ${id}`] || 0) + 1;
-    emit(S, "place", { x: x + .5, y: y + .5, block: id }); count(S, "placed"); if (def.form === "floor") count(S, "planks");
+    emit(S, "place", { x: x + .5, y: y + .5, block: id }); count(S, "placed"); if (def.wall) count(S, "walls"); if (def.form === "floor") count(S, "planks");
   },
   // Pick up a block and put it somewhere else. It keeps its level.
   move(S, p, x, y, tx, ty, rot = 0) {
@@ -307,6 +311,7 @@ const ACTIONS = {
   },
   ready(S, p) { if (S.day && !S.over) { p.ready = !p.ready; emit(S, "ready", { who: p.id, on: p.ready }); } },
   steer(S, p) { Sea.steer(S, p); },
+  stop(S, p) { p.fish = 0; p.steer = false; },
   touch(S, p, id, n) { Sea.touch(S, p, id, n); }, trade(S, p, id, i) { Sea.trade(S, p, id, i); }, quest(S, p, id) { Sea.quest(S, p, id); }, part(S, p, id) { Sea.part(S, p, id); }, bounty(S, p) { if (S.sea) Sea.bounty(S, p); },
   mark(S, p, x, y, kind = 0) { Sea.mark(S, x, y, kind); },
   // For testing: take anything you like. Such a game never counts for records or rewards.
@@ -438,7 +443,7 @@ function killMob(S, m, p) {
   if (t.boss) { count(S, "bosses"); for (const id of blueprintsFor("boss", m.type)) unlock(S, id); }
   emit(S, "kill", { x: m.x, y: m.y, color: v.tint || t.color, size: m.size, boss: t.boss ? m.name : "", type: m.type });
   if (t.explode) explode(S, m.x, m.y, t.explode, m.dmg * .6, m);
-  if (p) { p.kills++; if (p.stats.killHeal && !p.down) heal(p, p.stats.killHeal); if (p.stats.rage) p.rage = 3; }
+  if (p) { p.kills++; if (!p.wear.weapon) count(S, "fists"); if (p.stats.killHeal && !p.down) heal(p, p.stats.killHeal); if (p.stats.rage) p.rage = 3; }
   if (m.child) return;
   const lead = p || S.players[0], stands = [...S.blocks.values()], luck = lead.stats.luck + stands.reduce((n, b) => n + (defOf(b).fortune || 0), 0), twice = S.players.some((q) => q.lucky > 0) || S.sea?.night === "green" && !S.day ? 2 : 1;
   for (let i = 0; i < v.loot * twice; i++) if (t.boss || v.loot > 1 || roll(S, "loot") < LOOT.chance * (t.swarm ? .5 : 1)) dropOne(S, m);
@@ -582,7 +587,7 @@ export function movePlayer(S, p, input, dt) {
     p.fx = x / l; p.fy = y / l;
     p.walk += dt * (p.swim ? 6 : 11) * l;
     walkPlayer(S, p, x * speed * dt, y * speed * dt);
-  } else p.walk = 0;
+  } else { p.walk = 0; if (input.look && !(p.swing > 0)) { const l = Math.hypot(input.look.x, input.look.y); if (l > .2) { p.fx = input.look.x / l; p.fy = input.look.y / l; } } } // standing still: look at the mouse
   p.swim = inWater(S, p);
 }
 const inWater = (S, p) => !S.floor.has(key(p.x, p.y)) && !(S.sea && Sea.dry(S, p.x, p.y));
@@ -833,9 +838,15 @@ export function step(S, inputs, dt) {
     }
   }
   const here = S.players.filter((p) => !p.away);
+  if (S.day && S.left > 5 && !S.over && !S.sea?.fight && here.length && here.every((p) => p.ready)) count(S, "early");
   if (!S.over && (S.left <= 0 || S.day && !S.sea?.fight && here.length && here.every((p) => p.ready))) S.day ? startNight(S) : startDay(S);
   if (S.xp >= xpNeed(S) && !S.over) { S.xp -= xpNeed(S); S.lvl++; for (const p of S.players) { p.owed++; offerUpgrade(S, p); } }
   while (!S.sea && S.goal < GOALS.length && GOAL_DONE[GOALS[S.goal][0]](S)) { S.goal++; emit(S, "goal"); }
+}
+// A saved game goes on with other people than before. A new friend may pick a few upgrades to catch up.
+export function seatPlayers(S, looks) {
+  while (S.players.length < looks.length) { const p = createPlayer(S.players.length, {}); p.owed = Math.min(6, S.lvl - 1); S.players.push(p); }
+  S.players.forEach((p, i) => { p.steer = p.ready = false; p.away = !looks[i]; if (looks[i]) { p.look = looks[i]; offerUpgrade(S, p); } else { p.choices = null; p.down = false; } });
 }
 // Someone left or came back.
 export function setAway(S, id, away) { const p = S.players[id]; if (!p) return; p.away = away; p.steer = false; if (away) p.choices = null; if (!alive(S).length && !S.over && !present(S).some((q) => !q.down)) { S.over = true; emit(S, "over"); } }

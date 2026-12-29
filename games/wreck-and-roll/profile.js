@@ -5,17 +5,16 @@ import * as net from "./net.js";
 const COLORS = ["#1c1216", "#ffffff", "#8a8f96", "#d9303a", "#f2812a", "#ffd02e", "#63bb2f", "#1f6f3a", "#6cc8f2", "#1f5fb0", "#8e4fb0", "#e66aa0", "#8a5a33", "#f3cda8"];
 const NAMES = { skin: "Skin", hair: "Hair", hairColor: "Hair color", face: "Face", hat: "Hat", shirt: "Shirt", pants: "Pants" };
 
-export function createProfile(ui, view, audio, store) {
+export function createProfile(ui, view, audio, store, account, own) { // own: the page with your profile, from hub.js
   const { el, button } = ui, saved = store.get("profile", {});
-  const me = { look: fixLook(saved.look), flag: { name: String(saved.flag?.name || "").slice(0, 14), art: typeof saved.flag?.art === "string" ? saved.flag.art : "" }, account: saved.account || "" };
-  let tab = "look", timer, note = "";
+  const me = { look: fixLook(saved.look), flag: { name: String(saved.flag?.name || "").slice(0, 14), art: typeof saved.flag?.art === "string" ? saved.flag.art : "" } };
+  let tab = "look", timer;
   const keep = () => {
     store.set("profile", me);
-    clearTimeout(timer); if (net.signedIn()) timer = setTimeout(() => net.ask("save", me).catch(() => {}), 800);
+    clearTimeout(timer); if (net.signedIn()) timer = setTimeout(() => net.ask("save", { look: me.look, flag: me.flag }).catch(() => {}), 800);
   };
-  function take(profile) { me.account = profile.name; me.look = fixLook(profile.look); me.flag = { name: profile.flag.name, art: profile.flag.art }; if (!me.flag.name) me.flag.name = profile.name.slice(0, 14); store.set("profile", me); if (profile.best.nights > store.get("record", 0)) store.set("record", profile.best.nights); }
-  if (net.signedIn()) net.ask("me").then((r) => take(r.profile), () => { if (!net.signedIn()) { me.account = ""; store.set("profile", me); } });
-  const portrait = () => view.icon(`look:${JSON.stringify(me.look)}`);
+  function take(profile) { me.look = fixLook(profile.look); me.flag = { name: profile.flag.name, art: profile.flag.art }; if (!me.flag.name) me.flag.name = profile.name.slice(0, 14); store.set("profile", me); }
+  const portrait = () => { const { outfit, hat } = account.style(); return view.icon(`look:${JSON.stringify({ ...me.look, dress: { outfit, hat } })}`); };
 
   function lookPage() {
     const page = el("div", "look"), face = portrait(), rows = el("div", "rows"); face.className = "portrait";
@@ -61,31 +60,33 @@ export function createProfile(ui, view, audio, store) {
     return el("div", "flag", el("div", "", board, colors, tools), el("div", "side", el("b", "", "This is how it looks on your raft"), small, el("label", "", "Name on your flag", name)));
   }
 
-  function accountPage() {
+  function accountPage(then = show) {
     const page = el("div", "account");
-    if (net.signedIn() && me.account) {
-      page.append(el("p", "", `You are signed in as ${me.account}. Your character, flag and record are saved in your account.`), button("Sign out", "red", async () => { await net.signOut(); me.account = ""; store.set("profile", me); show(); }));
-    } else {
+    if (account.signed()) {
+      page.append(el("p", "", `You are signed in as ${account.name}. Your character, flag, Campaign and everything you earn are saved in your account.`), button("Sign out", "red", async () => { await net.signOut(); account.leave(); show(); }));
+    } else if (!account.online) page.append(el("p", "", "This site has no game server yet, so there are no accounts here. You can play alone, and this browser remembers what you earn."));
+    else {
       const field = (label, type, auto) => { const i = el("input"); i.type = type; i.maxLength = type === "password" ? 100 : 16; i.autocomplete = auto; return [el("label", "", label, i), i]; };
-      const [a, name] = field("Name", "text", "username"), [b, pass] = field("Password", "password", "current-password"), error = el("p", "error", note), form = el("form", "", a, b);
+      const [a, name] = field("Name", "text", "username"), [b, pass] = field("Password", "password", "current-password"), error = el("p", "error", ""), form = el("form", "", a, b);
       const go = (path) => async () => {
         error.textContent = "One moment…";
-        try { take((await net.ask(path, { name: name.value, pass: pass.value, ...(path === "signup" && { look: me.look, flag: me.flag }) })).profile); audio.play("upgrade"); show(); } catch (e) { error.textContent = e.message; audio.play("no"); }
+        try { const { profile } = await net.ask(path, { name: name.value, pass: pass.value, ...(path === "signup" && { look: me.look, flag: me.flag }) }); account.take(profile); audio.play("upgrade"); then(); } catch (e) { error.textContent = e.message; audio.play("no"); }
       };
       form.addEventListener("submit", (e) => { e.preventDefault(); go("login")(); });
-      form.append(el("p", "hint", "Choose a password that you do not use anywhere else. You do not need an account to play."), error, el("div", "row", Object.assign(button("Sign in", "", () => {}), { type: "submit" }), button("New account", "blue", go("signup"))));
+      form.append(el("p", "hint", "Choose a password that you do not use anywhere else. There is no way to get it back, so remember it well."), error, el("div", "row", Object.assign(button("Sign in", "", () => {}), { type: "submit" }), button("New account", "blue", go("signup"))));
       page.append(form);
     }
-    const list = el("div", "scores", el("b", "", "Best players")); page.append(list);
-    net.ask("scores").then(({ scores }) => { list.append(...(scores.length ? scores.map((s, i) => el("div", "", el("span", "", `${i + 1}. ${s.name}`), el("span", "", `${s.nights} nights, ${s.kills} monsters`))) : [el("p", "", "Nobody yet. Will you be the first?")])); }, (e) => list.append(el("p", "", e.message)));
     return page;
   }
   let back = () => {};
   function show(done) {
     if (done) back = done;
-    const tabs = el("div", "pick", ...Object.entries({ look: "Character", flag: "Flag", account: "Account" }).map(([id, name]) => button(name, tab === id ? "gold" : "blue", () => { tab = id; audio.play("click"); show(); })));
-    ui.modal("You", [tabs, { look: lookPage, flag: flagPage, account: accountPage }[tab]()], [["Done", "", back]]);
+    const tabs = el("div", "pick", ...Object.entries({ look: "Character", flag: "Flag", own: "Profile", account: "Account" }).map(([id, name]) => button(name, tab === id ? "gold" : "blue", () => { tab = id; audio.play("click"); show(); })));
+    ui.modal("You", [tabs, { look: lookPage, flag: flagPage, own, account: accountPage }[tab]()], [["Done", "", back]]);
     document.querySelector("#modal .sheet").classList.add("wide");
   }
-  return { me, show, card: () => ({ name: me.flag.name || me.account || "Player", look: me.look, flag: me.flag }) };
+  // Before you can play: make an account or sign in.
+  function signIn(then, stop) { ui.modal("Who are you?", [el("p", "", "Make an account to play. It keeps your Campaign and everything you earn, and your friends can find you."), accountPage(then)], [["Back", "blue", stop]]); }
+  const face = () => ({ name: account.name || me.flag.name || "Player", look: me.look, style: account.style() });
+  return { me, show, take, signIn, face, card: () => ({ ...face(), flag: me.flag }) };
 }

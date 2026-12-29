@@ -1,10 +1,20 @@
-import { RULES, ITEMS, BLOCKS, GEAR } from "./data.js";
+import { RULES, ITEMS, BLOCKS, GEAR, BLUEPRINTS, RECIPES, kindOf } from "./data.js";
+import { RARITY } from "./blueprints.js";
+import { ZONES, PLACES } from "./world.js";
+import { ACHIEVEMENTS, HARD } from "./progress.js";
+import { nameOf } from "./cosmetics.js";
 import * as Sim from "./sim.js";
 import { createView } from "./view.js";
 import { createAudio } from "./audio.js";
 import { createUi } from "./ui.js";
 import { createAtlas } from "./atlas.js";
 import { createProfile } from "./profile.js";
+import { createAccount } from "./account.js";
+import { createHub } from "./hub.js";
+import { createSaves } from "./saves.js";
+import { createLoading } from "./loading.js";
+import { createSeaUi } from "./seaui.js";
+import { ACTIONS, createControls, keyName } from "./controls.js";
 import { createHost, createGuest } from "./coop.js";
 import * as net from "./net.js";
 import { SONGS } from "./music.js";
@@ -12,7 +22,7 @@ import { SONGS } from "./music.js";
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(`wreck-and-roll.${k}`)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(`wreck-and-roll.${k}`, JSON.stringify(v)); } catch { /* storage blocked */ } } };
 const settings = { sound: true, music: true, song: "storm", ...store.get("settings", {}) };
-const audio = createAudio(settings);
+const audio = createAudio(settings), controls = createControls(store);
 let view;
 try { view = createView($("world"), $("overlay")); } catch (error) {
   document.body.innerHTML = "<p style='color:#fff;padding:30px;font-size:20px'>This game needs 3D graphics (WebGL), and this browser has them turned off. Try another browser, or turn on hardware acceleration.</p>";
@@ -27,25 +37,38 @@ function menuScene() {
   return S;
 }
 
-let profile = null, S = menuScene(), mode = "menu"; // menu, play, level (picking an upgrade), pause, lost (connection), over
+let profile = null, S = menuScene(), mode = "menu"; // menu, load (the screen before a game), play, level (picking an upgrade), pause, lost (connection), over
 let role = "solo", me = 0, line = null, host = null, guest = null, crew = [], rival = null, room = null; // role: solo, host, guest or versus
-let pointer = null, freeze = 0, takeUpgrade = null, picked = "", pausedBy = "", choiceTimer = 0, tested = false;
+let kind = "endless", mine = true, friendsRun = ""; // campaign, endless or versus; mine: this Campaign is saved for you
+let pointer = null, pointed = 0, freeze = 0, takeUpgrade = null, picked = "", pausedBy = "", choiceTimer = 0, moving = null, turn = 0;
 const P = () => S.players[me];
 const together = () => role === "host" || role === "guest";
-const QUIET = ["select", "weapon", "assign", "takeOut"]; // the guest sees these at once, without waiting for the host
+const touch = () => document.body.classList.contains("touch");
+const QUIET = ["select", "weapon", "assign", "takeOut", "stop"]; // the guest sees these at once, without waiting for the host
 function act(name, ...args) {
-  if (name === "take" || name === "takeAll") tested = true;
   if (role === "guest") { if (QUIET.includes(name)) Sim.act(S, P(), name, ...args); line.send({ k: "a", name, args }); } else Sim.act(S, P(), name, ...args);
 }
-const ui = createUi(view, audio, { game: () => S, me: P, act, slot: (i) => { if (mode === "play") useSlot(i); } });
-const atlas = createAtlas(ui);
-profile = createProfile(ui, view, audio, store);
-const { el, pic, button, closeModal } = ui;
-const showMenuRaft = () => { S = menuScene(); me = 0; view.setGame(S, 0, [profile.card()]); };
+let sea;
+const ui = createUi(view, audio, { game: () => S, me: P, act, slot: (i) => { if (mode === "play") useSlot(i); }, key: (id) => controls.key(id), move: startMoving, sea: () => sea });
+sea = createSeaUi(ui, { game: () => S, me: P, act });
+const { el, pic, button, closeModal } = ui, atlas = createAtlas(ui);
+const account = createAccount(store, { news, profile: (p) => profile.take(p), change() { if (mode === "menu" && profile) showMenuRaft(); } });
+let hub; profile = createProfile(ui, view, audio, store, account, () => hub.own()); hub = createHub(ui, audio, account, profile);
+const saves = createSaves(store, account), loading = createLoading(ui, helpLines);
+function showMenuRaft() { S = menuScene(); me = 0; view.setGame(S, 0, [profile.card()]); }
 showMenuRaft();
-// You are building as long as the chosen hotbar slot holds a block.
-const building = () => { const id = Sim.held(P()); return id && BLOCKS[id] && S.day ? id : null; };
-const stopBuilding = () => { if (BLOCKS[Sim.held(P())]) act("weapon"); };
+const signing = account.check();
+let counting; const countSoon = () => { const game = S; clearTimeout(counting); counting = setTimeout(() => { if (S === game && !["menu", "load", "over"].includes(mode)) account.send(S); }, 1200); }; // a few things at once count together
+// New achievements and blueprints slide in, also in the menu.
+function news({ ach, bps }) {
+  for (const id of ach) { const a = ACHIEVEMENTS[id]; ui.card(a.icon, `Achievement · ${HARD[a.hard]}`, a.name, "#ffc72e", "award"); for (const g of a.gives || []) ui.card(a.icon, "New for you", nameOf(g), "#8dff9a"); }
+  for (const id of bps) { if (S.mode !== "versus" && mode !== "menu" && role !== "guest" && !S.bps.includes(id)) S.bps.push(id); ui.card(id, `${RARITY[BLUEPRINTS[id].rarity][0]} blueprint`, ITEMS[id].name, RARITY[BLUEPRINTS[id].rarity][1], "award"); }
+  if (ach.length || bps.length) audio.play("award");
+}
+// You are building as long as the chosen hotbar slot holds a block, or while you move one.
+const building = () => { if (moving) return moving.type; const id = Sim.held(P()); return id && BLOCKS[id] && S.day ? id : null; };
+const stopBuilding = () => { if (moving) moving = null; else if (BLOCKS[Sim.held(P())]) act("weapon"); };
+function startMoving(b) { if (BLOCKS[Sim.held(P())]) act("weapon"); moving = { type: b.type, x: b.x, y: b.y, id: b.id }; turn = b.rot || 0; }
 
 /* ---------- Size of buttons and text ---------- */
 let scale = 1;
@@ -79,88 +102,112 @@ if (framed) try {
 
 /* ---------- Input ---------- */
 const keys = new Set(), stick = { x: 0, y: 0 };
-let mouseDown = false, thumb = false, drag = null;
-const down = (...c) => c.some((k) => keys.has(k));
+let fighting = false, drag = null, listen = null; // fighting: you hold the button with a weapon in your hand; listen: waiting for a new key
+const down = (action) => { for (const code of keys) if (controls.actionOf(code) === action) return true; return false; };
 // Not used for a level-up: whoever is still holding a key keeps walking and fighting afterwards.
-const letGo = () => { keys.clear(); mouseDown = thumb = false; stick.x = stick.y = 0; drag = null; $("stick").firstElementChild.style.transform = ""; };
+const letGo = () => { keys.clear(); fighting = false; stick.x = stick.y = 0; drag = null; $("stick").firstElementChild.style.transform = ""; };
 const NOTHING = { x: 0, y: 0, attack: false };
-const input = () => mode !== "play" ? NOTHING : { x: stick.x + down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"), y: stick.y + down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp"), attack: thumb || down("Space") || mouseDown && !building() };
-
-function eat() { const id = Sim.bestFood(S, P()); if (id) act("use", id); else { audio.play("no"); ui.notice("No food in your hotbar"); } }
+function input() {
+  if (mode !== "play" || ui.isOpen()) return NOTHING; // with a screen open your character does nothing
+  const p = P(), out = { x: stick.x + down("right") - down("left"), y: stick.y + down("down") - down("up"), attack: fighting && !building() && !p.steer }, mouse = pointer && !touch() && performance.now() - pointed < 2500 && view.pointAt(pointer.x, pointer.y);
+  if (mouse) { const to = { x: mouse.x - p.x, y: mouse.y - p.y }; out.look = to; if (keys.has(controls.code("use"))) out.aim = to; }
+  return out;
+}
+// The square where a block would go: under the mouse, or else right in front of you.
+const front = () => ({ x: Math.floor(P().x + P().fx * 1.25), y: Math.floor(P().y + P().fy * 1.25) });
+const square = () => pointer ? view.tileAt(pointer.x, pointer.y) : front();
+const problemAt = (t) => moving ? Sim.moveProblem(S, P(), moving, t.x, t.y) : Sim.placeProblem(S, P(), building(), t.x, t.y);
+function put(t) {
+  if (!moving) return act("place", t.x, t.y, turn);
+  if (moving.x === t.x && moving.y === t.y && turn === (S.blocks.get(`${t.x},${t.y}`)?.rot || 0)) { moving = null; return; }
+  const problem = problemAt(t); if (problem) { ui.notice(problem); return audio.play("no"); }
+  act("move", moving.x, moving.y, t.x, t.y, turn); moving = null;
+}
+// One button for what you hold: hit, build, eat, plant, throw, repair or fish.
+function use(from) {
+  const p = P(), id = Sim.held(p);
+  if (p.steer || p.down) return;
+  if (building()) { const t = from === "punch" ? front() : square(); if (t) { drag = `${t.x},${t.y}`; put(t); } return; }
+  if (id && !GEAR[id] && !BLOCKS[id]) return act("use", id);
+  fighting = true;
+}
+function cancel() { // always the last thing you started
+  const p = P(), id = Sim.held(p);
+  if (building()) return stopBuilding(); if (p.steer || p.fish > 0) return act("stop"); if (id && !GEAR[id]) act("weapon");
+}
 function useSlot(i) {
   if (ui.isOpen()) { // put what you clicked in the bag into this slot
     const id = ui.assignable();
     if (id) { act("assign", i, id); ui.render(); return; }
     ui.close();
   }
-  const id = P().bar[i];
-  if (!id) return audio.play("no");
-  if (["food", "seed", "special"].includes(ITEMS[id].kind)) return act("use", id);
-  if (BLOCKS[id] && P().sel === i) return stopBuilding();
-  act("select", i);
+  moving = null;
+  const id = P().bar[i]; if (!id) return audio.play("no");
+  if (P().sel === i && !GEAR[id]) act("weapon"); else act("select", i);
 }
 function toggleBag() { if (ui.isOpen()) { ui.close(); audio.play("click"); } else if (!P().down) { stopBuilding(); ui.show("bag"); } }
+function toggleMap() { if (!S.sea) return ui.notice("The map is for the Campaign"); if (ui.isOpen()) { const map = ui.isOpen().cls === "wide"; ui.close(); if (map) return; } sea.map(); }
 function interact() {
-  if (building() || ui.isOpen() || P().down) return;
-  const b = Sim.facing(S, P());
-  if (!b) return;
-  if (b.crop && !b.crop.days) act("harvest", b.x, b.y); else ui.show(b);
+  if (ui.isOpen()) return ui.close();
+  const f = !building() && Sim.focus(S, P()); if (!f) return;
+  if (f.kind === "steer") act("steer"); else if (f.kind === "touch") act("touch", f.id); else if (f.kind === "harvest") act("harvest", f.b.x, f.b.y); else ui.show(f.b);
+}
+const DO = { use, cancel, act: interact, bag: toggleBag, map: toggleMap, turn() { if (building()) { turn = (turn + 1) & 3; audio.play("click"); } }, ready() { act("ready"); } };
+function pressed(code) { // a key or a mouse button
+  const action = controls.actionOf(code);
+  if (/^Digit[1-6]$/.test(code)) return useSlot(Number(code[5]) - 1);
+  if (!action || !DO[action]) return;
+  if (ui.isOpen() && !["bag", "act", "map"].includes(action)) { if (action === "cancel") ui.close(); return; }
+  DO[action]();
 }
 addEventListener("keydown", (e) => {
+  if (listen) { e.preventDefault(); if (!e.repeat) listen(e.code); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
-  if (mode === "play" && /^(Arrow|Space|Tab|Enter)/.test(e.code)) e.preventDefault();
+  if (mode === "play" && (/^(Arrow|Space|Tab|Enter)/.test(e.code) || controls.actionOf(e.code))) e.preventDefault();
   if (e.repeat) return;
   if (mode === "menu") { if ($("modal").hidden) wake(); return; }
   if (mode === "level") { keys.add(e.code); const n = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code]; if (n !== undefined) takeUpgrade?.(n); return; }
-  if (e.code === "Escape") { if (mode === "pause") return resume(); if (mode !== "play") return; if (building()) return stopBuilding(); if (ui.isOpen()) return ui.close(); return pause(); }
+  if (e.code === "Escape") { if (mode === "pause") return resume(); if (mode !== "play") return; if (ui.isOpen()) return ui.close(); return pause(); }
   if (mode !== "play") return;
-  keys.add(e.code);
-  if (e.code === "KeyE" || e.code === "Tab" || e.code === "KeyI") toggleBag();
-  if (/^Digit[1-6]$/.test(e.code)) useSlot(Number(e.code[5]) - 1);
-  if (e.code === "KeyQ") eat();
-  if (e.code === "KeyX") stopBuilding();
-  if (e.code === "KeyN") act("ready");
-  if (e.code === "Enter" || e.code === "KeyF") interact();
+  keys.add(e.code); pressed(e.code);
 });
-addEventListener("keyup", (e) => keys.delete(e.code));
+addEventListener("keyup", (e) => { keys.delete(e.code); if (!down("use")) fighting = false; });
 addEventListener("blur", letGo);
 addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("pointerdown", (e) => { if (listen && e.pointerType !== "touch" && e.button) { e.preventDefault(); e.stopPropagation(); listen(`Mouse${e.button}`); } }, true);
 const world = $("world"), at = (e) => ({ x: e.clientX, y: e.clientY });
-const put = (t) => act("place", t.x, t.y);
 world.addEventListener("pointermove", (e) => {
-  pointer = at(e);
-  const build = building();
-  if (build && drag) { // hold and drag to place a row
-    const t = view.tileAt(pointer.x, pointer.y), k = t && `${t.x},${t.y}`;
-    if (t && k !== drag) { drag = k; if (!Sim.placeProblem(S, P(), build, t.x, t.y)) put(t); }
+  pointer = at(e); pointed = performance.now();
+  if (drag && !moving && building()) { // hold and drag to place a row
+    const t = square(), k = t && `${t.x},${t.y}`;
+    if (t && k !== drag) { drag = k; if (!problemAt(t)) put(t); }
   }
 });
-world.addEventListener("pointerleave", () => { if (!document.body.classList.contains("touch")) pointer = null; });
+world.addEventListener("pointerleave", () => { if (!touch()) pointer = null; });
 world.addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "touch") document.body.classList.add("touch");
+  if (e.pointerType === "touch") document.body.classList.add("touch"); else document.body.classList.remove("touch");
   if (mode !== "play") return;
-  pointer = at(e);
-  if (e.button === 2) return stopBuilding();
-  if (building()) { const t = view.tileAt(pointer.x, pointer.y); if (t) { drag = `${t.x},${t.y}`; put(t); } }
-  else if (ui.isOpen()) ui.close();
-  else if (e.pointerType !== "touch") mouseDown = true;
+  pointer = at(e); pointed = performance.now();
+  if (ui.isOpen()) return ui.close();
+  if (e.pointerType === "touch") { if (building()) use(); return; } // on a phone you tap where a block goes; hitting is the green button
+  const code = `Mouse${e.button}`; keys.add(code); pressed(code);
 });
-addEventListener("pointerup", (e) => { drag = null; if (e.pointerType !== "touch") mouseDown = false; });
-world.addEventListener("wheel", (e) => { // scroll through weapons and blocks
-  if (mode !== "play" || ui.isOpen()) return;
+addEventListener("pointerup", (e) => { drag = null; if (e.pointerType === "touch") return; keys.delete(`Mouse${e.button}`); if (!down("use")) fighting = false; });
+world.addEventListener("wheel", (e) => { // scroll through your hotbar
+  if (mode !== "play" || ui.isOpen() || moving) return;
   const p = P();
-  for (let k = 1, i = Math.max(0, p.sel); k <= RULES.slots; k++) { i = (i + Math.sign(e.deltaY) + RULES.slots) % RULES.slots; const id = p.bar[i]; if (GEAR[id] || BLOCKS[id] && S.day) { if (i !== p.sel) act("select", i); return; } }
+  for (let k = 1, i = Math.max(0, p.sel); k <= RULES.slots; k++) { i = (i + Math.sign(e.deltaY) + RULES.slots) % RULES.slots; const id = p.bar[i]; if (id && (!BLOCKS[id] || S.day)) { if (i !== p.sel) act("select", i); return; } }
 }, { passive: true });
 const stickEl = $("stick");
 const moveStick = (e) => { const r = stickEl.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / 46, y = (e.clientY - r.top - r.height / 2) / 46, l = Math.max(1, Math.hypot(x, y)); stick.x = x / l; stick.y = y / l; stickEl.firstElementChild.style.transform = `translate(${stick.x * 38}px, ${stick.y * 38}px)`; };
 stickEl.addEventListener("pointerdown", (e) => { stickEl.setPointerCapture(e.pointerId); moveStick(e); });
 stickEl.addEventListener("pointermove", (e) => { if (stickEl.hasPointerCapture(e.pointerId)) moveStick(e); });
 stickEl.addEventListener("lostpointercapture", () => { stick.x = stick.y = 0; stickEl.firstElementChild.style.transform = ""; });
-$("punch").addEventListener("pointerdown", (e) => { $("punch").setPointerCapture(e.pointerId); thumb = true; });
-$("punch").addEventListener("lostpointercapture", () => { thumb = false; });
+$("punch").addEventListener("pointerdown", (e) => { $("punch").setPointerCapture(e.pointerId); if (mode === "play" && !ui.isOpen()) use("punch"); });
+$("punch").addEventListener("lostpointercapture", () => { fighting = false; drag = null; });
 const press = (id, run) => $(id).addEventListener("click", (e) => { e.currentTarget.blur(); if (mode === "play") run(); });
-press("bag", toggleBag); press("pause", () => pause()); press("prompt", interact); press("ready", () => act("ready"));
-press("stop", () => { stopBuilding(); audio.play("click"); });
+press("bag", toggleBag); press("pause", () => pause()); press("prompt", interact); press("ready", () => act("ready")); press("map", toggleMap); press("mini", toggleMap);
+press("stop", () => { stopBuilding(); audio.play("click"); }); press("turn", DO.turn);
 press("free", () => { if (ui.isOpen()) ui.close(); stopBuilding(); ui.show("free"); });
 $("full").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFull(); });
 
@@ -172,12 +219,14 @@ function intro() {
   $("menu").innerHTML = `<div id="logo"><div class="one">${letters("WRECK", 0)}</div><div class="two">${letters("&ROLL", 5)}</div></div><div id="start">Click to start</div><div id="home">
     ${item("help", "blue", "How to play", "M8 8a4 4 0 1 1 6 4c-1.500 1-2 1.500-2 3h-2.500c0-3 1-3.700 2.500-4.800A1.700 1.700 0 1 0 10.500 8zM9.200 17h3v3h-3z")}
     ${item("atlas", "red", "Atlas", "M2 4c4-1.500 7-1 9.300.8v15C9 18 6 17.500 2 19zM22 4c-4-1.500-7-1-9.300.8v15C15 18 18 17.500 22 19z")}
+    ${item("collection", "gold", "Collection", "M12 2l3 6.300 6.800.9-5 4.700 1.300 6.900L12 17.500 5.900 20.800l1.300-6.900-5-4.700L9 8.300z")}
     ${item("play", "play", "Play", "M7 4l13 8-13 8z")}
+    ${item("ranks", "red", "Best players", "M9 3h6v18H9zM2 10h6v11H2zM16 13h6v8h-6z")}
     ${item("you", "blue", "You", "M12 2.500a4.700 4.700 0 1 1 0 9.400 4.700 4.700 0 0 1 0-9.400zM3 21.500c0-5 3.500-8 9-8s9 3 9 8z")}
     ${item("music", "gold", "Music", "M9 3v13.200A3.600 3.600 0 1 0 11 19.400V8l8-1.800v7.600a3.600 3.600 0 1 0 2 3.200V1z")}</div>`;
   setTimeout(() => $("logo")?.classList.add("done"), 1900);
   $("menu").addEventListener("click", wake);
-  const GO = { play: chooseMode, help, music: () => sounds(), atlas: () => atlas.show(audio, closeModal), you: () => profile.show(() => { closeModal(); showMenuRaft(); }) };
+  const GO = { play: chooseMode, help, collection: () => hub.collection(closeModal), ranks: () => hub.ranks(closeModal), music: () => sounds(), atlas: () => atlas.show(audio, closeModal), you: () => profile.show(() => { closeModal(); showMenuRaft(); }) };
   for (const b of $("menu").querySelectorAll("[data-go]")) b.addEventListener("click", () => { audio.play("click"); GO[b.dataset.go](); });
 }
 function wake() {
@@ -185,21 +234,41 @@ function wake() {
   if ($("menu").classList.contains("ready-menu")) return;
   $("menu").classList.add("ready-menu"); audio.play("thud");
 }
+const choice = (picture, title, text, cls, run) => { const b = button("", cls, () => { audio.play("click"); run(); }); b.append(pic(picture), title, el("small", "", text)); if (!run) b.disabled = true; return b; };
 async function chooseMode() {
-  const best = store.get("record", 0), choice = (picture, title, text, cls, run) => { const b = button("", cls, () => { audio.play("click"); run(); }); b.append(pic(picture), title, el("small", "", text)); return b; };
-  const alone = choice("cutlass", "Alone", best ? `Your best: ${best} ${best === 1 ? "night" : "nights"}` : "How many nights can you survive?", "", () => { closeModal(); audio.play("upgrade"); startSolo(); });
-  const coop = choice("table", "Together", "Two players on one raft", "blue", () => lobby("coop")), versus = choice("angryMask", "1 against 1", "Same monsters, same luck. Who lasts longest?", "red", () => lobby("versus"));
-  const text = el("p", "", ""); coop.disabled = versus.disabled = true;
-  ui.modal("Choose a mode", [el("div", "modes", alone, coop, versus), text], [["Back", "red", closeModal]]);
-  if (await net.online()) coop.disabled = versus.disabled = false; else text.textContent = "Playing with someone else does not work on this site yet.";
+  await signing; await account.check();
+  if (account.online && !account.signed()) return profile.signIn(() => { showMenuRaft(); chooseMode(); }, closeModal);
+  const { best } = account.p, modes = el("div", "modes four",
+    choice("ship:mast", "Campaign", best.campaigns ? "Finished! Sail again?" : best.chapters ? `Your best: ${best.chapters} of 10 chapters` : "Sail a big sea full of islands and secrets", "gold", () => alone("campaign")),
+    choice("cutlass", "Endless", best.endless ? `Your best: ${best.endless} ${best.endless === 1 ? "night" : "nights"}` : "How many nights can you survive?", "", () => alone("endless")),
+    choice("angryMask", "1 against 1", "Same monsters, same luck. Who lasts longest?", "red", account.online && (() => lobby("versus"))), choice("goldenHook", "Tournaments", "Coming soon", "blue", null));
+  ui.modal("Choose a mode", [modes, el("p", "", account.online ? "" : "This site has no game server yet: you can play alone, and this browser remembers what you earn.")], [["Back", "red", closeModal]]);
+  document.querySelector("#modal .sheet").classList.add("wide");
 }
-function helpLines() {
-  const lines = el("div", "lines"), touch = document.body.classList.contains("touch");
-  for (const [a, b] of touch ? [["Walk", "Left stick"], ["Attack", "Green button"], ["Make things", "Tap the bag"], ["Use something", "Tap it in the hotbar"], ["Swim", "Walk off the raft, but only for 3 seconds"], ["Open a block", "Walk up to it and tap the button"]]
-    : [["Walk", "WASD or arrow keys"], ["Attack", "Space or left mouse button"], ["Make things", "E"], ["Use the hotbar", "1 to 6, the mouse wheel, or click"], ["Eat", "Q"], ["Open a block", "Look at it and press Enter"], ["Stop building", "X, Escape or right mouse button"], ["Start the night", "N"], ["Swim", "Walk off the raft, but only for 3 seconds"]]) lines.append(el("b", "", a), el("span", "", b));
-  return lines;
+function alone(which) {
+  ui.modal(which === "campaign" ? "Campaign" : "Endless", [el("div", "modes two", choice("plank", "Alone", "Just you and the sea", "", () => which === "campaign" ? chooseSave((data) => startCampaign("solo", data)) : startSolo()), choice("table", "Together", account.online ? "Two players on one raft" : "This needs the game server", "blue", account.online && (() => lobby(which === "campaign" ? "campaign" : "coop"))))], [["Back", "red", chooseMode]]);
 }
-function help() { ui.modal("How to play", [helpLines(), el("p", "", "Monsters come at night. Beat them and pick up what they drop. During the day you make things and build. The line under your health tells you what to do next.")], [["Got it", "", closeModal]]); }
+// Go on with a saved Campaign, or start over. Starting over never touches what your account has earned.
+async function chooseSave(then, back = () => alone("campaign")) {
+  const [auto, checkpoint] = await Promise.all([saves.get("auto"), saves.get("checkpoint")]); if (!auto && !checkpoint) return then(null);
+  const fresh = () => ui.modal("Start over?", [el("p", "", "Your raft, your things and your map of this Campaign will be gone. This cannot be undone."), el("p", "", "Achievements, blueprints, looks and your best scores stay.")], [["Yes, start over", "red", () => { saves.wipe(); then(null); }], ["No, go back", "", () => chooseSave(then, back)]]);
+  ui.modal("Your Campaign", [el("div", "modes", choice("ship:mast", "Go on", (auto || checkpoint).info, "", () => then(auto || checkpoint)), choice("lantern", "Last beacon", checkpoint ? checkpoint.info : "You have not lit one yet", "gold", checkpoint && (() => then(checkpoint))), choice("plank", "New Campaign", "Start over from the beginning", "blue", fresh))], [["Back", "red", back]]);
+}
+// What the keys do in this kind of game. Also shown before you start.
+function helpLines(which = kind, fingers = touch()) {
+  const key = (id) => controls.key(id), four = ["up", "left", "down", "right"].map(key).join(" "), walk = four === "W A S D" ? "WASD" : four;
+  return (fingers ? [["Walk", "Left stick"], ["Hit or use", "Green button"], ["Make things", "Tap the bag"], ["Choose", "Tap your hotbar"], ["Build", "Choose a block and tap a place"], ["Talk, open, sail", "Tap the button that appears"], which === "campaign" && ["Map", "Tap the small map"]]
+    : [["Walk", walk], ["Hit, build, eat, fish: use what you hold", key("use")], ["Stop or go back", key("cancel")], ["Talk, open, sail", key("act")], ["Bag and crafting", key("bag")], which === "campaign" && ["Map", key("map")], ["Choose from your hotbar", "1 - 6"], ["Turn a block", key("turn")], ["Start the night", key("ready")], ["Pause", "Esc"]]).filter(Boolean);
+}
+function help() { explain("endless", closeModal); }
+function explain(which, back) {
+  const tabs = mode === "menu" ? [el("div", "pick", ...[["campaign", "Campaign"], ["endless", "Endless"], ["versus", "1 against 1"]].map(([id, name]) => button(name, id === which ? "gold" : "blue", () => { audio.play("click"); explain(id, back); })))] : [];
+  ui.modal("How to play", [...tabs, ...loading.explain(which, touch())], [...(touch() ? [] : [["Change keys", "blue", () => keyPage(() => explain(which, back))]]), ["Got it", "", back]]); document.querySelector("#modal .sheet").classList.add("wide");
+}
+function keyPage(back, note = "") {
+  listen = null; ui.labels(); const rows = el("div", "keylist", ...Object.entries(ACTIONS).map(([id, [name]]) => { const b = button(controls.key(id), "tiny blue", () => { audio.play("click"); b.textContent = "Press a key…"; b.className = "tiny gold"; listen = (code) => { listen = null; keyPage(back, code === "Escape" ? "" : controls.set(id, code)); }; }); return el("div", "", el("b", "", name), b); }));
+  ui.modal("Change keys", [rows, el("p", "error", note), el("p", "hint", "Space also uses what you hold, and the arrow keys also walk.")], [["Normal keys", "red", () => { controls.reset(); keyPage(back); }], ["Done", "", () => { listen = null; back(); }]]);
+}
 function sounds(back = closeModal) {
   const label = (k) => `${k === "sound" ? "Sounds" : "Music"}: ${settings[k] ? "on" : "off"}`, flip = (k) => () => { settings[k] = !settings[k]; store.set("settings", settings); audio.apply(); sounds(back); };
   const songs = el("div", "songs", ...Object.entries(SONGS).filter(([, s]) => !s.menu).map(([id, s]) => {
@@ -211,49 +280,53 @@ function sounds(back = closeModal) {
 
 /* ---------- Playing with someone else ---------- */
 function hangUp() { line?.close(); line = null; room = null; }
-function lobby(kind) {
+function lobby(which) {
   hangUp();
   const code = el("input", "code"), text = el("p", "error"); code.maxLength = 4; code.placeholder = "CODE"; code.autocapitalize = "characters"; code.spellcheck = false; code.setAttribute("aria-label", "Code of your friend's game");
   const join = () => { if (code.value.trim().length === 4) call({ t: "join", code: code.value.trim(), me: profile.card() }, text); else text.textContent = "The code has 4 letters"; };
   code.addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
-  ui.modal(kind === "coop" ? "Together" : "1 against 1", [el("div", "lobby", el("div", "", el("p", "", "Start a game and give the code to your friend."), button("Make a game", "", () => { audio.play("click"); call({ t: "host", mode: kind, me: profile.card() }, text); })), el("div", "", el("p", "", "Did your friend make a game?"), code, button("Join", "blue", () => { audio.play("click"); join(); }))), text], [["Back", "red", () => { hangUp(); chooseMode(); }]]);
+  ui.modal(which === "versus" ? "1 against 1" : which === "campaign" ? "Campaign together" : "Endless together", [el("div", "lobby", el("div", "", el("p", "", "Start a game and give the code to your friend."), button("Make a game", "", () => { audio.play("click"); call({ t: "host", mode: which, me: profile.card() }, text); })), el("div", "", el("p", "", "Did your friend make a game?"), code, button("Join", "blue", () => { audio.play("click"); join(); }))), text], [["Back", "red", () => { hangUp(); chooseMode(); }]]);
 }
 function waitingRoom() {
-  const seat = (c, empty) => { const d = el("div", "seat"); if (c) d.append(view.icon(`look:${JSON.stringify(c.look)}`), el("b", "", c.name)); else d.append(el("div", "nobody", "?"), el("b", "", empty)); return d; };
-  const mine = profile.card(), pair = room.seat ? [room.peer, mine] : [mine, room.peer], full = !!room.peer;
+  const seat = (c, empty) => { const d = el("div", "seat"); if (c) d.append(hub.portrait(c), hub.nameOfPlayer(c), ...(c.lvl ? [button("Profile", "tiny blue", () => { audio.play("click"); hub.player(c.name, waitingRoom); })] : [])); else d.append(el("div", "nobody", "?"), el("b", "", empty)); return d; };
+  const self = { ...profile.card(), lvl: account.level().lvl }, pair = room.seat ? [room.peer, self] : [self, room.peer], full = !!room.peer;
   const body = [el("p", "", full ? "Ready to go!" : "Tell your friend this code:"), ...(full ? [] : [el("div", "bigcode", room.code)]), el("div", "seats", seat(pair[0], ""), seat(pair[1], "Waiting…"))];
   if (full && room.seat) body.push(el("p", "", `${room.peer.name} starts the game.`));
-  ui.modal(room.mode === "coop" ? "Together" : "1 against 1", body, [...(full && !room.seat ? [["Start", "", startRoom]] : []), ["Stop", "red", () => { hangUp(); chooseMode(); }]]);
+  ui.modal({ coop: "Endless together", campaign: "Campaign together", versus: "1 against 1" }[room.mode], body, [...(full && !room.seat ? [["Start", "", startRoom]] : []), ["Stop", "red", () => { hangUp(); chooseMode(); }]]);
 }
 function call(first, text) {
   hangUp(); text.textContent = "One moment…";
-  const mine = line = net.connect(Object.fromEntries(Object.entries({
+  const own = line = net.connect(Object.fromEntries(Object.entries({
     room(m) { room = m; waitingRoom(); },
     peer(m) { room.peer = m.me; audio.play("ready"); if (mode === "menu") waitingRoom(); },
     error(m) { line = null; if (text.isConnected) text.textContent = m.text; },
     message,
-    lost() { if (mode !== "menu") lost("Your connection is gone. Trying again…"); },
-    back(m) { if (mode === "lost" && m.peer) found(); },
-    gone() { if (mode === "menu") { room.peer = room.seat ? room.peer : null; return waitingRoom(); } lost(`${room.peer.name} lost the connection. Waiting…`); },
-    here() { if (mode === "lost") found(); },
+    progress(m) { account.progress(m); },
+    lost() { if (mode === "load") return loading.status("Your connection is gone. Trying again…"); if (mode !== "menu") lost("Your connection is gone. Trying again…"); },
+    back(m) { if (mode === "load") loading.status("You are back"); if (mode === "lost" && m.peer) found(); },
+    gone() { if (mode === "load") return loading.status(`${room.peer.name} lost the connection…`); if (mode === "menu") { room.peer = room.seat ? room.peer : null; return waitingRoom(); } lost(`${room.peer.name} lost the connection. Waiting…`); },
+    here() { if (mode === "load") { loading.status(`${room.peer.name} is back`); if (role === "host") host.start(S, crew, { kind }); if (set.mine) line.send({ k: "set" }); } if (mode === "lost") found(); },
     left() { if (mode === "menu") { if (room.seat) { hangUp(); ui.modal("Too bad", [el("p", "", "Your friend stopped this game.")], [["OK", "", chooseMode]]); } else { room.peer = null; waitingRoom(); } } else friendLeft(); },
     closed() { friendLeft(); },
-  }).map(([k, run]) => [k, (...a) => { if (line === mine) run(...a); }])));
+  }).map(([k, run]) => [k, (...a) => { if (line === own) run(...a); }])));
   line.start(first);
 }
-function startRoom() { if (room.mode === "coop") startHost(); else startVersus(Math.floor(Math.random() * 2 ** 31), true); }
+function startRoom() { if (room.mode === "versus") startVersus(anySeed(), true); else if (room.mode === "campaign") chooseSave((data) => startCampaign("host", data), waitingRoom); else startHost(); }
 function message(m) {
-  if (m.k === "vs") return startVersus(m.seed, false);
+  if (m.k === "vs") return startVersus(m.seed, false, m.quick);
   if (m.k === "v" && role === "versus" && m.seed === S.seed) { rival = m; return judge(); }
-  if (m.k === "again") { if (role === "host" && mode === "over") startHost(); if (role === "versus" && mode === "over" && !room.seat) startRoom(); return; }
+  if (m.k === "again") { if (role === "host" && mode === "over") again(); if (role === "versus" && mode === "over" && !room.seat) startVersus(anySeed(), true, true); return; }
+  if (m.k === "set") { set.theirs = true; return bothSet(); }
+  if (m.k === "crew" && role === "host" && Array.isArray(m.bps)) { for (const id of m.bps) if (Object.hasOwn(BLUEPRINTS, id) && !S.bps.includes(id)) S.bps.push(id); return; } // what your friend has unlocked can be made on this raft too
+  if (m.k === "run" && role === "host" && typeof m.id === "string" && room.peer) { (S.runs ||= {})[room.peer.name.toLowerCase()] = m.id.slice(0, 32); return; }
   if (m.k === "pause" && together()) return m.on ? showPause(m.by) : endPause();
   if (role === "host") return host.message(S, m);
-  if (room?.seat && room.mode === "coop") {
+  if (room?.seat && room.mode !== "versus") {
     if (m.k === "start") {
-      const again = mode !== "menu" && mode !== "over" && guest?.S && JSON.parse(m.state).seed === S.seed;
+      const same = !["menu", "over"].includes(mode) && guest?.S && JSON.parse(m.state).seed === S.seed && !m.quick;
       guest ||= createGuest(line); guest.message(m);
-      if (again) { S = guest.S; view.setGame(S, 1, crew); return; } // the same game after a lost connection
-      crew = m.crew; begin(guest.S, "guest", 1);
+      if (same) { S = guest.S; view.setGame(S, 1, crew); return; } // the same game after a lost connection
+      crew = m.crew; friendsRun = m.run || ""; prepare(guest.S, "guest", 1, m.kind, m.quick);
     } else guest?.message(m);
   }
 }
@@ -263,32 +336,58 @@ function lost(text) { // waiting for a connection; in a match the clock keeps ru
   mode = "lost"; letGo(); ui.close();
   ui.modal("Hold on", [el("p", "", text)], [["Go on alone", "blue", goAlone], ["Stop", "red", toMenu]]);
 }
-function found() { closeModal(); mode = pausedBy ? "pause" : "play"; picked = ""; if (pausedBy) showPause(pausedBy); if (role === "host") host.start(S, crew); }
+function found() { closeModal(); mode = pausedBy ? "pause" : "play"; picked = ""; if (pausedBy) showPause(pausedBy); if (role === "host") host.start(S, crew, { kind }); }
 function goAlone() {
   if (role === "guest") guest.takeOver(); else if (role === "host") Sim.setAway(S, 1, true);
+  if (role === "guest" && kind === "campaign") { mine = false; ui.notice("This is your friend's Campaign, so it is not saved for you"); }
   hangUp(); role = "solo"; pausedBy = ""; picked = ""; closeModal(); mode = "play"; if (!S.over) ui.banner("On your own", "Good luck");
 }
 function friendLeft() {
-  if (role === "versus") { if (mode === "over" && finished) return; const name = room?.peer?.name || "Your friend"; hangUp(); return finish("You win!", `${name} left the match.`); }
-  if (!together() || mode === "over") { hangUp(); if (mode === "over") role = "solo"; return; }
-  const name = room?.peer?.name || "Your friend"; mode = "lost"; letGo(); ui.close();
+  if (role === "versus" && mode !== "load") { if (mode === "over" && finished) return; const name = room?.peer?.name || "Your friend"; hangUp(); return finish("You win!", `${name} left the match.`); }
+  if (mode !== "load" && !together() || mode === "over") { hangUp(); if (mode === "over") role = "solo"; return; }
+  const name = room?.peer?.name || "Your friend"; if (mode === "load") { loading.close(); hangUp(); return ui.modal("Too bad", [el("p", "", `${name} left.`)], [["OK", "", toMenu]]); }
+  mode = "lost"; letGo(); ui.close();
   ui.modal(`${name} left`, [el("p", "", "You can go on alone from here.")], [["Go on alone", "", goAlone], ["Stop", "red", toMenu]]);
 }
 
 /* ---------- Start and stop ---------- */
-function begin(state, newRole, seat) {
-  audio.start();
-  S = state; role = newRole; me = seat; letGo(); ui.close(); closeModal(); view.setGame(S, me, crew); view.setMenu(false);
-  picked = ""; pausedBy = ""; choiceTimer = 0; tested = false; finished = false; rest = 0; freeze = 0;
-  document.body.classList.remove("in-menu"); document.body.classList.toggle("duel", role === "versus"); mode = "play"; audio.mood("day");
-  ui.banner("Get ready", `The first night starts in ${RULES.start} seconds`);
+const anySeed = () => Math.floor(Math.random() * 2 ** 31), set = { mine: false, theirs: false }, paint = () => new Promise((done) => { const t = setTimeout(done, 400); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); })); });
+// First the screen that explains the game while everything loads. quick: you just played this, so start at once.
+function prepare(state, newRole, seat, which, quick) {
+  S = state; role = newRole; me = seat; kind = which; letGo(); ui.close(); closeModal(); audio.start(); set.mine = false; if (quick) set.theirs = true; mode = "load"; moving = null; mine = role !== "guest";
+  view.setGame(S, me, crew); view.setMenu(true); document.body.classList.remove("in-menu", "night", "soon", "low-health"); document.body.classList.add("preparing");
+  const count = async () => { await account.begin(S, friendsRun); if (role === "guest" && line) { if (account.run) line.send({ k: "run", id: account.run }); line.send({ k: "crew", bps: Object.keys(account.p.bps) }); } };
+  if (quick) { if (S.mode !== "versus") count(); return begin(); }
+  const first = [...new Set([...S.loot.map((l) => l.item), ...[...S.blocks.values()].map((b) => b.type), ...Object.keys(S.items), ...Object.keys(S.gear), ...Object.values(RECIPES).filter((r) => r.need[0] === "hand" || r.need[1] === 1).map((r) => r.out)])].filter((id) => ITEMS[id] && !ITEMS[id].blueprint && !view.hasIcon(id)), skip = store.get("skip", {});
+  loading.show({
+    kind, touch: touch(), seen: account.p.games > 3, friend: room?.peer?.name, skip: !!skip[kind], setSkip(on) { store.set("skip", { ...store.get("skip", {}), [kind]: on }); }, stop: toMenu,
+    steps: [...(S.mode === "versus" ? [] : [["Your account…", count]]), ["The sea and the islands…", paint], ["Pictures…", async (part) => { for (const [i, id] of first.entries()) { view.icon(id); part((i + 1) / first.length); if (i % 4 === 3) await new Promise((r) => setTimeout(r)); } }]],
+    go() { set.mine = true; if (role === "solo") return begin(); line?.send({ k: "set" }); if (!set.theirs) loading.status(`Waiting for ${room?.peer?.name || "your friend"}…`); bothSet(); },
+  });
 }
-const newGame = (seed, people) => { const G = Sim.createGame(seed, people.map((c) => c.look)); G.players.forEach((p, i) => { p.name = people[i].name; }); return G; };
-const anySeed = () => Math.floor(Math.random() * 2 ** 31);
-function startSolo() { hangUp(); wipe(() => { crew = [profile.card()]; begin(newGame(anySeed(), crew), "solo", 0); }); }
-function startHost() { crew = [profile.card(), room.peer]; const G = newGame(anySeed(), crew); host ||= createHost(line); host.start(G, crew); wipe(() => begin(G, "host", 0)); mode = "wait"; }
-function startVersus(seed, tell) { if (tell) line.send({ k: "vs", seed }); rival = null; wipe(() => { crew = [profile.card()]; begin(newGame(seed, crew), "versus", 0); }); mode = "wait"; }
-function toMenu() { hangUp(); host = guest = null; wipe(() => { closeModal(); ui.close(); role = "solo"; showMenuRaft(); view.setMenu(true); mode = "menu"; document.body.classList.add("in-menu"); document.body.classList.remove("night", "soon", "low-health", "duel"); audio.mood("menu"); }); }
+function bothSet() { if (mode === "load" && set.mine && set.theirs) begin(); }
+function begin() {
+  loading.close(); set.theirs = false; view.setMenu(false); document.body.classList.remove("preparing", "in-menu"); document.body.classList.toggle("duel", role === "versus");
+  picked = ""; pausedBy = ""; choiceTimer = 0; finished = false; rest = 0; freeze = 0; last = performance.now(); bestBefore = account.p.best.endless; mode = "play"; audio.mood(S.day ? "day" : "night"); ui.labels();
+  if (role === "versus" && !room?.seat) line?.control({ t: "match", seed: S.seed });
+  if (S.sea) { ui.banner(ZONES[S.sea.zone].name, S.night ? `Day ${S.night + 1}` : "Walk to the steering wheel"); if (role !== "guest" && !S.night && S.sea.beacon === "start") saves.save(S, "checkpoint"); } else ui.banner("Get ready", `The first night starts in ${RULES.start} seconds`);
+}
+const newGame = (which, seed, people) => { const G = Sim.createGame(seed, people.map((c) => c.look), { mode: which, bps: Object.keys(account.p.bps) }); G.players.forEach((p, i) => { p.name = people[i].name; }); return G; };
+function startSolo(quick) { hangUp(); crew = [profile.card()]; const G = newGame("endless", anySeed(), crew); wipe(() => prepare(G, "solo", 0, "endless", quick === true)); }
+function startHost(quick) { crew = [profile.card(), room.peer]; hostGame(newGame("endless", anySeed(), crew), "endless", quick === true); }
+function hostGame(G, which, quick) { set.theirs = false; host ||= createHost(line); role = "host"; S = G; mode = "load"; host.start(G, crew, { kind: which, quick, run: G.runs?.[account.me()] || "" }); wipe(() => prepare(G, "host", 0, which, quick)); }
+async function startCampaign(newRole, data, quick) {
+  crew = newRole === "host" ? [profile.card(), room.peer] : [profile.card()]; let G;
+  if (data) { G = Sim.unpack(data.state); Sim.seatPlayers(G, crew.map((c) => c.look)); G.players.forEach((p, i) => { if (crew[i]) p.name = crew[i].name; }); for (const id of Object.keys(account.p.bps)) if (!G.bps.includes(id)) G.bps.push(id); } else G = newGame("campaign", anySeed(), crew);
+  if (newRole === "host") { if (data) await account.begin(G); hostGame(G, "campaign", quick); } else { hangUp(); wipe(() => prepare(G, "solo", 0, "campaign", quick)); }
+}
+function startVersus(seed, tell, quick) { if (tell) line.send({ k: "vs", seed, quick }); rival = null; const G = newGame("versus", seed, [profile.card()]); set.theirs = false; role = "versus"; mode = "load"; wipe(() => { crew = [profile.card()]; prepare(G, "versus", 0, "versus", quick); }); }
+// Once more: Endless from the start, the Campaign from the last beacon.
+async function again() { if (kind === "campaign") startCampaign(role, await saves.back(), true); else if (role === "host") startHost(true); else startSolo(true); }
+// Keeps where you are in the Campaign. Not while you are losing, and never in the Campaign of somebody else.
+function keep(leaving) { if (S.sea && mine && role !== "guest" && !S.over && !["menu", "load"].includes(mode)) saves.save(S, "auto", leaving); }
+function toMenu() { keep(); if (!["menu", "load"].includes(mode)) account.send(S); loading.close(); hangUp(); host = guest = null; friendsRun = ""; set.theirs = false; mode = "load"; wipe(() => { closeModal(); ui.close(); role = "solo"; showMenuRaft(); view.setMenu(true); mode = "menu"; document.body.classList.add("in-menu"); document.body.classList.remove("preparing", "night", "soon", "low-health", "duel"); audio.mood("menu"); }); }
+addEventListener("pagehide", () => { if (["menu", "load"].includes(mode)) return; keep(true); account.send(S, true); });
 function pause() {
   if (mode !== "play") return;
   if (together()) line.send({ k: "pause", on: 1, by: P().name });
@@ -297,52 +396,55 @@ function pause() {
 function showPause(by) {
   if (mode === "over" || mode === "lost") return;
   mode = "pause"; pausedBy = by || "you"; letGo();
-  ui.modal(by ? `${by} paused the game` : role === "versus" ? "Menu" : "Paused", [helpLines(), ...(role === "versus" ? [el("p", "", "The match goes on while you are here!")] : [])], [["Continue", "", resume], ["Music", "gold", () => sounds(() => showPause(by))], ["Atlas", "blue", () => atlas.show(audio, () => showPause(by))], ["Stop", "red", toMenu]]);
+  ui.modal(by ? `${by} paused the game` : role === "versus" ? "Menu" : "Paused", [...(role === "versus" ? [el("p", "", "The match goes on while you are here! If you stop, your friend wins.")] : []), ...(S.sea && mine && role !== "guest" ? [el("p", "", `Your Campaign is saved when you stop. If you sink, you go back to the last beacon: ${S.sea.beacon === "start" ? "the beginning" : beaconName()}.`)] : []), ...(S.cheat ? [el("p", "", "You used free stuff, so this game does not count.")] : []), el("div", "menu-row", ...[["Continue", "", resume], ["How to play", "blue", () => explain(kind, () => showPause(by))], ["Collection", "gold", () => hub.collection(() => showPause(by))], ["Atlas", "blue", () => atlas.show(audio, () => showPause(by))], ["Music", "gold", () => sounds(() => showPause(by))], [S.sea ? "Save and stop" : "Stop", "red", toMenu]].map(([t, c, run]) => button(t, c, () => { audio.play("click"); run(); })))], []);
 }
+const beaconName = () => Object.values(PLACES).find((p) => p.things.some((t) => t.id === `beacon.${S.sea.beacon}`))?.name || "the beginning";
 function endPause() { if (mode !== "pause") return; closeModal(); mode = "play"; pausedBy = ""; picked = ""; }
 function resume() { if (together()) line.send({ k: "pause", on: 0 }); endPause(); }
 
-let finished = false;
-const survived = () => Math.max(0, S.day ? S.night : S.night - 1);
-function saveRecord() {
-  const nights = survived(), best = store.get("record", 0);
-  if (tested || role === "versus") return false;
-  if (net.signedIn() && nights) net.ask("score", { nights, kills: P().kills }).catch(() => {});
-  if (nights > best) store.set("record", nights);
-  return nights > best;
-}
+let finished = false, bestBefore = 0;
+const survived = () => Math.max(0, S.day ? S.night : S.night - 1), nightsOf = (n) => `${n} ${n === 1 ? "night" : "nights"}`;
 function gameOver() {
   if (mode === "over") return;
-  mode = "over"; ui.close(); letGo(); pausedBy = "";
-  if (role === "versus") { status(1); if (!finished) ui.modal("You sank", [el("p", "", `You survived ${survived()} ${survived() === 1 ? "night" : "nights"}. ${room?.peer?.name || "Your friend"} is still going…`)], [["Stop", "red", toMenu]]); return judge(); }
-  const record = saveRecord(), nights = survived(), game = S;
+  mode = "over"; ui.close(); letGo(); pausedBy = ""; moving = null;
+  if (role === "versus") { status(1); if (!finished) ui.modal("You sank", [el("p", "", `You survived ${nightsOf(survived())}. ${room?.peer?.name || "Your friend"} is still going…`)], [["Stop", "red", toMenu]]); return judge(); }
+  const nights = survived(), game = S, campaign = !!S.sea, first = role !== "guest"; account.send(S); if (campaign && mine && first) saves.back();
   setTimeout(() => {
     if (mode !== "over" || S !== game) return;
-    const again = role === "solo" ? startSolo : role === "host" ? startHost : () => { line.send({ k: "again" }); };
-    ui.modal(record ? "New record!" : "You sank", [el("p", "", `You survived ${nights} ${nights === 1 ? "night" : "nights"}, beat ${S.kills} monsters and reached level ${S.lvl}.`), el("p", "", tested ? "Games with free stuff do not count for your record." : `Your best: ${store.get("record", 0)}`)], [["Again", "", () => { if (role === "solo") closeModal(); again(); }], ["Menu", "blue", toMenu]]);
+    const record = !campaign && !S.cheat && nights > bestBefore, go = !first ? () => line?.send({ k: "again" }) : campaign && !mine ? toMenu : again;
+    ui.modal(record ? "New record!" : "You sank", campaign ? [el("p", "", `The sea takes you back to the last beacon: ${S.sea.beacon === "start" ? "the beginning" : beaconName()}. What happened after that is undone.`), el("p", "", "Everything your account has earned stays yours.")]
+      : [el("p", "", `You survived ${nightsOf(nights)}, beat ${S.kills} monsters and reached level ${S.lvl}.`), el("p", "", S.cheat ? "Games with free stuff do not count for your record." : `Your best: ${Math.max(nights, bestBefore)}`)], [[campaign ? "Back to the beacon" : "Again", "", () => { if (role === "solo") closeModal(); go(); }], ["Menu", "blue", toMenu]]);
   }, 1100);
 }
 // 1 against 1: most nights wins, then who lasted longest.
 let lastStatus = 0;
 function status(dead) { line?.send({ k: "v", seed: S.seed, night: S.night, day: S.day, time: Math.round(S.time * 10) / 10, hp: P().hp / P().stats.max, lvl: S.lvl, kills: S.kills, over: !!dead || S.over }); }
+const result = (win) => line?.control({ t: "result", seed: S.seed, win });
 function judge() {
   if (finished || role !== "versus" || !rival || !rival.over && !S.over) return;
   const mine = [survived(), S.time], theirs = [Math.max(0, rival.day ? rival.night : rival.night - 1), rival.time], better = mine[0] - theirs[0] || mine[1] - theirs[1];
   if (!S.over && better <= 0 || !rival.over && better >= 0) return; // whoever is still alive must get further first
-  finish(better > .05 ? "You win!" : better < -.05 ? "You lose" : "A draw!", `You: ${mine[0]} nights. ${room?.peer?.name || "Your friend"}: ${theirs[0]} nights.`);
+  result(better > .05 ? 1 : better < -.05 ? -1 : 0); finish(better > .05 ? "You win!" : better < -.05 ? "You lose" : "A draw!", `You: ${mine[0]} nights. ${room?.peer?.name || "Your friend"}: ${theirs[0]} nights.`);
 }
 function finish(title, text) {
   if (finished) return;
   finished = true; if (!S.over) status(0); mode = "over"; ui.close(); letGo(); audio.play(title === "You win!" ? "upgrade" : "over");
-  ui.modal(title, [el("p", "", text)], [...(line ? [["Again", "", () => { if (room.seat) line.send({ k: "again" }); else startRoom(); }]] : []), ["Menu", "blue", toMenu]]);
+  ui.modal(title, [el("p", "", text)], [...(line ? [["Again", "", () => { if (room.seat) line.send({ k: "again" }); else startVersus(anySeed(), true, true); }]] : []), ["Menu", "blue", toMenu]]);
 }
 
 /* ---------- Loop ---------- */
 const special = {
   night(e) { audio.mood("night"); ui.banner(`Night ${S.night}`, e.boss ? `${e.boss} is coming` : S.night === 1 ? "Hit the monsters!" : ""); if (BLOCKS[Sim.held(P())]) stopBuilding(); },
-  day() { audio.mood("day"); ui.banner("Sunrise", S.night === 1 ? "Now make things and build" : "Time to build"); },
+  day() { audio.mood("day"); if (S.sea) ui.banner(`Day ${S.night + 1}`, S.sea.sky === "rain" ? "Rain" : S.sea.sky === "wind" ? "Strong wind" : ""); else ui.banner("Sunrise", S.night === 1 ? "Now make things and build" : "Time to build"); keep(); countSoon(); },
+  zone(e) { ui.banner(ZONES[e.zone].name, `Danger ${"★".repeat(Math.ceil(ZONES[e.zone].level / 3))}`); }, found(e) { ui.card("ship:telescope", "New on your map", e.name, "#7fd0ff"); }, news(e) { ui.card("thing:note", e.small || "", e.text); },
+  read(e) { if (e.who === me) sea.read(e); }, talk(e) { if (e.who === me) sea.talk(e.id); }, secret() { ui.card("thing:chest", "You found", "A secret", "#2fd6b0", "award"); },
+  checkpoint(e) { ui.banner("Checkpoint", e.name); if (mine && role !== "guest") { saves.save(S, "checkpoint"); keep(); } countSoon(); },
+  boss(e) { audio.mood("night"); ui.banner(e.name, "The clock stops until this is over"); }, calm(e) { audio.mood(S.day ? "day" : "night"); ui.notice(`${e.name} goes back to sleep`); },
+  quest(e) { ui.card("thing:note", "Finished", e.name, "#ffc72e"); countSoon(); }, accept(e) { ui.card("thing:note", "New job", e.name); }, part(e) { ui.card(`ship:${e.id}`, "On your raft", e.name, "#8dff9a"); countSoon(); },
+  blueprint(e) { const b = RARITY[BLUEPRINTS[e.id].rarity]; ui.card(e.id, `${b[0]} blueprint`, ITEMS[e.id].name, b[1], "award"); countSoon(); },
+  finished() { keep(); account.send(S); setTimeout(() => ui.page("The end of the sea", "thing:beaconOn", () => [el("p", "said", "The dark is gone. All beacons burn, and for the first time ships dare to sail here at night."), el("p", "", `You finished the Campaign in ${S.night + 1} days, with ${Object.keys(S.sea.found).length} places on your map. Thank you for sailing!`), el("p", "", "The sea is still yours. There are places nobody has told you about."), button("Sail on", "gold", ui.close)], () => ""), 1800); },
   pickup(e) { if (e.who === me) ui.feed(e.item, e.n); }, no(e) { if (e.who === me) ui.notice(e.text); },
-  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; ui.banner("Boss defeated!"); } },
+  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; ui.banner("Boss defeated!"); if (S.sea) audio.mood(S.day ? "day" : "night"); } },
   hurt(e) { if (e.who !== me) return; $("danger").classList.add("hit"); setTimeout(() => $("danger").classList.remove("hit"), 90); },
   down(e) { if (e.who === me) { ui.close(); ui.banner("Knocked out", "You return in the morning"); } else ui.banner(`${S.players[e.who].name} is down`, "Hold on until the morning"); },
   ready(e) { if (together() && e.who !== me && e.on) ui.notice(`${S.players[e.who].name} is ready for the night`); },
@@ -364,10 +466,10 @@ function choices() { // shows your upgrade cards, and closes them when the compu
   if (!sign) picked = "";
   $("waiting").hidden = !(mode === "play" && together() && !p.choices && S.players.some((q) => q.choices && !q.away));
 }
-let last = performance.now(), rest = 0;
+let last = performance.now(), rest = 0, counted = 0;
 function update(now) { // the game itself, without drawing
   const dt = Math.min(.1, (now - last) / 1000); last = now;
-  if (mode === "menu" || mode === "wait") return dt;
+  if (mode === "menu" || mode === "load") return dt;
   if (freeze > 0) freeze -= dt;
   else if (role === "guest") { if (line) guest.frame(input(), dt, mode === "pause" || mode === "lost"); }
   else {
@@ -381,14 +483,16 @@ function update(now) { // the game itself, without drawing
   if (role === "host" && line && mode !== "lost") host.send(S, events, dt);
   if (role === "versus" && line && now - lastStatus > 1000) { lastStatus = now; status(0); judge(); }
   if (!["over", "lost", "pause"].includes(mode)) choices();
+  if (now - counted > 45000) { counted = now; countSoon(); }
   return dt;
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = update(now), build = mode === "menu" ? null : building(), t = build && pointer && mode === "play" ? view.tileAt(pointer.x, pointer.y) : null;
-  view.render(freeze > 0 || ["pause", "lost"].includes(mode) && role !== "versus" ? .0001 : Math.min(dt, .05), t ? { id: build, at: t, ok: !Sim.placeProblem(S, P(), build, t.x, t.y) } : build ? { id: build } : null);
-  if (mode !== "menu") { ui.hud(build, scale); if (role === "versus") showRival(); }
-  ui.drawPictures();
+  const dt = update(now), still = mode === "menu" || mode === "load"; if (moving && (!S.day || P().down || S.blocks.get(`${moving.x},${moving.y}`)?.id !== moving.id)) moving = null;
+  const build = still || P().steer ? null : building(), t = build && mode === "play" && !ui.isOpen() ? square() : null;
+  view.render(freeze > 0 || ["pause", "lost"].includes(mode) && role !== "versus" ? .0001 : Math.min(dt, .05), t ? { id: build, at: t, ok: !problemAt(t), rot: turn } : build ? { id: build } : null);
+  if (!still) { ui.hud(build, scale, !!moving); if (role === "versus") showRival(); }
+  ui.drawPictures(mode === "load" ? 9 : 5);
 }
 function showRival() {
   const r = rival, name = room?.peer?.name || "Your friend", text = !r ? "…" : r.over ? `Sank on night ${r.night}` : `${r.day ? "Day" : "Night"} ${r.night || 1} · level ${r.lvl}`, box = $("rival");
@@ -403,8 +507,8 @@ try {
 document.addEventListener("visibilitychange", () => { letGo(); if (document.hidden && role === "solo" && mode === "play") pause(); });
 
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
-$("bag").querySelector(".pic").append(pic("bag"));
+$("bag").querySelector(".pic").append(pic("bag")); ui.labels();
 intro();
 requestAnimationFrame((now) => { last = now; frame(now); $("loading").classList.add("done"); setTimeout(() => $("loading").remove(), 600); });
 // For testing from the browser console.
-window.wreck = { get S() { return S; }, get me() { return me; }, get mode() { return mode; }, get role() { return role; }, get room() { return room; }, get line() { return line; }, Sim, view, ui, act, profile, step(n) { for (let i = 0; i < n && !S.over && !P().choices; i++) Sim.step(S, input(), 1 / 60); } };
+window.wreck = { get S() { return S; }, get me() { return me; }, get mode() { return mode; }, get role() { return role; }, get room() { return room; }, get line() { return line; }, get kind() { return kind; }, Sim, view, ui, act, profile, account, controls, saves, sea, step(n) { for (let i = 0; i < n && !S.over && !P().choices; i++) Sim.step(S, input(), 1 / 60); } };

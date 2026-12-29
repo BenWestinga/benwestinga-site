@@ -70,6 +70,18 @@ machine: (e) => (({
     climb: () => { hiss(.25, 2200, { vol: .25, to: 900, q: .7 }); tone(120, .12, { to: 60, vol: .3, type: "triangle", at: ctx.currentTime + .08 }); },
     stroke: () => hiss(.28, 900 * wobble(), { vol: .16, to: 420, q: .8 }),
     gasp: () => { tone(300, .25, { to: 120, vol: .25 }); for (let i = 0; i < 5; i++) tone(350 + Math.random() * 300, .08, { to: 900, vol: .1, at: ctx.currentTime + i * .06 }); },
+    // Campaign
+    chop: (e) => { if (/Rock|rock|Heap|Shell|Spike|Vent/.test(e.node)) { tone(900 * wobble(), .07, { to: 600, type: "square", vol: .07 }); hiss(.05, 3200, { vol: .25 }); } else { tone(210 * wobble(), .08, { to: 110, type: "triangle", vol: .4 }); hiss(.05, 1200, { vol: .25 }); } },
+    fell: () => { hiss(.4, 900, { vol: .35, to: 200 }); tone(140, .25, { to: 50, vol: .4, type: "triangle", at: ctx.currentTime + .08 }); },
+    steer: () => { for (const i of [0, .08, .16]) hiss(.04, 700, { vol: .25, at: ctx.currentTime + i }); }, bump: () => { tone(95, .2, { to: 45, vol: .45, type: "triangle" }); hiss(.15, 400, { vol: .25 }); },
+    zone: () => chord([262, 330, 392, 494], .16, 1, { type: "triangle", vol: .13 }), found: () => chord([523, 659, 880], .09, .45, { type: "triangle", vol: .15 }), news: () => chord([587, 784], .1, .35, { type: "triangle", vol: .13 }),
+    talk: () => { for (let i = 0; i < 4; i++) tone(260 + Math.random() * 160, .07, { type: "triangle", vol: .16, at: ctx.currentTime + i * .08 }); }, read: () => hiss(.12, 2600, { vol: .2, to: 1500 }),
+    opened: (e) => { hiss(.25, 500, { vol: .3, to: 1200 }); chord(e.big ? [196, 262, 330, 392] : [440, 554, 659], .07, .4, { type: "triangle", vol: .15 }); }, turned: () => { hiss(.35, 250, { vol: .5, to: 160 }); }, squeak: () => quack(1.2),
+    secret: () => chord([740, 698, 587, 415, 392, 659, 831, 1047], .1, .3, { type: "triangle", vol: .12 }), checkpoint: () => chord([330, 415, 494, 659, 831, 988], .09, .8, { type: "triangle", vol: .18 }),
+    quest: () => chord([523, 659, 784, 1047], .08, .5, { type: "triangle", vol: .17 }), accept: () => chord([523, 698], .08, .25, { type: "triangle", vol: .13 }), part: () => { for (const i of [0, .12, .24]) { tone(1100, .1, { type: "triangle", vol: .15, at: ctx.currentTime + i }); hiss(.05, 3000, { vol: .2, at: ctx.currentTime + i }); } chord([392, 523, 659], .1, .6, { type: "triangle", vol: .15 }); },
+    blueprint: () => chord([392, 494, 587, 784, 988, 1175], .1, .9, { type: "triangle", vol: .18 }), award: () => chord([784, 988, 1175, 1568], .07, .5, { type: "triangle", vol: .16 }), finished: () => chord([262, 330, 392, 523, 659, 784, 1047, 1319], .16, 1.6, { type: "triangle", vol: .2 }),
+    boss: () => { tone(55, 2.2, { type: "sawtooth", vol: .3, attack: .3 }); tone(82, 2, { to: 78, type: "sawtooth", vol: .15, attack: .3 }); }, calm: () => chord([392, 330], .2, .6, { type: "triangle", vol: .12 }), whale: () => tone(180, 1.8, { to: 420, vol: .25, attack: .4 }),
+    warn: () => hiss(.3, 4000, { vol: .06, to: 6000 }), strike: () => { hiss(.9, 900, { vol: .7, to: 80, type: "lowpass" }); hiss(.08, 6000, { vol: .5 }); }, cast: () => { hiss(.2, 1800, { vol: .15, to: 3200 }); tone(700, .06, { to: 300, vol: .1, at: ctx.currentTime + .22 }); }, puff: () => hiss(.3, 1200, { vol: .2, to: 500 }),
     thud: () => { tone(120, .16, { to: 45, vol: .5, type: "triangle" }); hiss(.07, 500, { vol: .3 }); },
   };
   function play(name, e = {}) {

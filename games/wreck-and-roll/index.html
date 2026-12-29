@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
     <title>Wreck &amp; Roll</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=8">
     <script type="module" src="main.js"></script>
 </head>
 <body class="in-menu">
@@ -22,8 +22,9 @@
             <b id="level"></b>
             <div id="buffs"></div>
         </div>
-        <div id="phase"><div id="sky"><i id="orb"></i></div><div><b></b><div id="clock"><i></i></div></div></div>
+        <div id="phase"><div id="sky"><i id="orb"></i></div><div><b></b><div id="clock"><i></i></div><small id="time"></small></div></div>
         <button id="ready" class="gold" hidden></button>
+        <div id="mini" hidden><canvas id="minimap"></canvas><b id="zone"></b><button id="map" class="tiny blue"></button></div>
         <div id="goal" hidden><b>Next</b><span></span></div>
         <div id="rival"><b></b><span></span><div><i></i></div></div>
         <div id="waiting" hidden>Your friend is picking an upgrade…</div>
@@ -32,11 +33,12 @@
             <button id="pause" class="round" aria-label="Pause">II</button>
             <button id="full" class="round blue" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button id="stop" class="round red" aria-label="Stop building" hidden>&#x2715;</button>
+            <button id="turn" class="round blue" aria-label="Turn the block" hidden>&#x21bb;</button>
             <button id="free" class="tiny">Free stuff (test)</button>
         </div>
         <div id="boss" hidden><b></b><div><i></i></div></div>
         <div id="actions">
-            <button id="bag" class="slot big" aria-label="Open your bag"><span class="pic"></span><em>E</em></button>
+            <button id="bag" class="slot big" aria-label="Open your bag"><span class="pic"></span><em></em></button>
         </div>
         <div id="hotbar"></div>
         <div id="building" hidden></div>
@@ -46,8 +48,10 @@
     </div>
     <div id="feed"></div>
     <div id="banner"></div>
+    <div id="cards"></div>
     <aside id="panel" hidden></aside>
     <div id="menu"></div>
+    <div id="before" hidden></div>
     <div id="modal" hidden></div>
     <div id="wipe"></div>
 </body>

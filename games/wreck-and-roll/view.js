@@ -1,8 +1,12 @@
 // Draws the game in 3D. It only reads the game state, it never changes the rules.
 import * as T from "../../assets/vendor/three.min.js";
 import { ITEMS, BLOCKS, GEAR, MONSTERS } from "./data.js";
-import { key, CENTER, defOf, facing } from "./sim.js";
-import { basics, makeBlock, makeItem, makeAnything, makePlayer, dressPlayer, makeMonster, moveLimbs, makeShot, makeCrop, makeFlag, levelStuds, floorGeometry, logGeometry } from "./models.js";
+import { key, CENTER, defOf, focus as focusOf } from "./sim.js";
+import { dry } from "./campaign.js";
+import { basics, sculpt, makeBlock, makeItem, makeAnything, makePlayer, dressPlayer, makeMonster, moveLimbs, makeShot, makeCrop, makeFlag, levelStuds, floorGeometry, logGeometry } from "./models.js";
+import { PETS, SHIP, THINGS } from "./models-extra.js";
+import { SAILS, RAFTS, LIGHTS, TRAILS, FLAGS } from "./cosmetics.js";
+import { createWorldView } from "./worldview.js";
 
 const PITCH = Math.asin(.67);          // how low the camera looks
 const FOV = 26;
@@ -30,22 +34,30 @@ const WAVES = `
   }`;
 const waterShader = {
   vertexShader: `${WAVES}
-    uniform float time; varying vec3 world;
+    uniform float time; uniform vec2 drift; varying vec3 world;
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
-      w.y += waves(w.xz, time).z;
+      w.y += waves(w.xz + drift, time).z;
       world = w.xyz;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `${WAVES}
-    uniform float time, sunPower; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; varying vec3 world;
+    uniform float time, sunPower; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; uniform vec2 drift, span; uniform vec4 haze, isle[6]; uniform int isles; varying vec3 world;
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
     float soft(vec2 p) { float s = noise(p) * 0.5; p = turn * p * 2.03 + 1.7; s += noise(p) * 0.27; p = turn * p * 2.11 + 4.1; s += noise(p) * 0.15; p = turn * p * 2.07; return s + noise(p) * 0.08; }
     float ripples(vec2 p) { return noise(turn * p * 1.4 + time * vec2(0.35, 0.2)) * 0.5 + noise(turn * turn * p * 3.1 - time * vec2(0.3, 0.45)) * 0.28 + noise(p * 6.7 + time * vec2(-0.6, 0.5)) * 0.14 + noise(turn * p * 14.0 + time * vec2(0.7, -0.8)) * 0.08; }
     void main() {
-      vec2 p = world.xz;
+      vec2 here = world.xz, p = here + drift; // the pattern of the waves belongs to the sea, not to the raft
+      float shore = 0.0, shoal = 0.0, reef = 0.0;
+      for (int i = 0; i < 6; i++) { // shallow water and foam around islands
+        if (i >= isles) break;
+        vec2 d = here - isle[i].xy; float l = length(d), r = isle[i].z, s = isle[i].w; if (l > r * 1.25 + 6.0) continue;
+        bool low = s > 50.0; if (low) s -= 100.0; float a = atan(d.y, d.x), k = l - r * (1.0 + 0.13 * sin(a * 3.0 + s) + 0.08 * sin(a * 5.0 + s * 2.3));
+        if (low) reef = max(reef, smoothstep(1.2, -1.2, k)); else shore = max(shore, smoothstep(0.75, -0.15, k));
+        shoal = max(shoal, smoothstep(5.0, -0.5, k));
+      }
       float far = length(cameraPosition - world), detail = 1.0 / (1.0 + far * far * 0.0009);
       float e = 0.06, h = ripples(p);
       vec2 slope = waves(p, time).xy + vec2(ripples(p + vec2(e, 0)) - h, ripples(p + vec2(0, e)) - h) / e * 0.13 * detail;
@@ -53,10 +65,12 @@ const waterShader = {
       float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
       vec3 r = reflect(-v, n);
       vec3 sky = mix(low, top, pow(clamp(r.y, 0.0, 1.0), 0.6));
-      float near = texture2D(raft, (p + 24.0) / 48.0).r;                       // 1 under the raft, fading outwards
-      float shade = texture2D(raft, (p + l.xz / max(l.y, 0.3) * 0.55 + 24.0) / 48.0).r;   // the raft's shadow on the water
+      float near = texture2D(raft, (here + 24.0) / 48.0).r;                       // 1 under the raft, fading outwards
+      float shade = texture2D(raft, (here + l.xz / max(l.y, 0.3) * 0.55 + 24.0) / 48.0).r;   // the raft's shadow on the water
       float height = waves(p, time).z;
       vec3 blue = mix(deep, shallow, clamp(0.28 + height * 2.2 + near * 0.35 + (h - 0.5) * 0.5, 0.0, 1.0));
+      blue = mix(blue, shallow * 1.2 + vec3(0.02, 0.05, 0.04) * sunPower * 0.3, shoal * 0.6);
+      blue = mix(blue, mix(shallow * 1.5, vec3(0.5, 0.38, 0.26) * (0.15 + 0.28 * sunPower), smoothstep(0.35, 0.7, soft(p * 1.3))), reef * 0.75);
       blue *= 0.55 + 0.45 * max(dot(n, l), 0.0) + 0.15;
       blue *= 1.0 - 0.55 * smoothstep(0.45, 0.9, shade);
       vec3 color = mix(blue, sky, fresnel);
@@ -69,13 +83,14 @@ const waterShader = {
       color += mix(sun, vec3(0.86, 0.92, 1.0), moon) * (smoothstep(0.9988, 0.9994, near2) * mix(0.8, 0.62, moon) + pow(max(near2, 0.0), 160.0) * mix(0.25, 0.16, moon)) * min(1.0, sunPower * mix(0.5, 1.1, moon));
       float web = abs(noise(p * 2.3 + time * 0.25) - noise(p * 2.1 - time * 0.22 + 7.0));
       color += shallow * smoothstep(0.09, 0.0, web) * 0.16 * detail;
-      float wash = near + (soft(p * 2.2 + time * 0.3) - 0.5) * 0.6 + sin(time * 1.3 + p.x * 0.7 + p.y) * 0.05;
+      float wash = max(near, shore * 0.85) + (soft(p * 2.2 + time * 0.3) - 0.5) * 0.6 + sin(time * 1.3 + p.x * 0.7 + p.y) * 0.05;
       float foam = smoothstep(0.3, 0.46, wash) * (0.35 + 0.65 * smoothstep(0.38, 0.6, soft(p * 4.5 - time * 0.25)));
       float caps = smoothstep(0.105, 0.17, height) * smoothstep(0.5, 0.68, soft(p * 3.4 + time * 0.3)) * detail;
       vec3 white = mix(low, vec3(1.0), 0.5) * (0.35 + 0.2 * sunPower);
       color = mix(color, white, clamp(foam * 0.75 + caps * 0.5, 0.0, 0.85));
-      color += lamp * 0.35 / (1.0 + dot(p - lampPos.xz, p - lampPos.xz) * 0.35) * (0.3 + fresnel);
+      color += lamp * 0.35 / (1.0 + dot(here - lampPos.xz, here - lampPos.xz) * 0.35) * (0.3 + fresnel);
       color = mix(color, low, smoothstep(45.0, 150.0, far));
+      color = mix(color, haze.rgb, min(1.0, haze.a * 3.0) * smoothstep(span.x, span.y, far));
       gl_FragColor = vec4(color, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -112,6 +127,7 @@ const skyShader = {
     }`,
 };
 
+const CHIPS = { palm: "#8a6038", pine: "#6b4a32", snowPine: "#e8f4fa", deadTree: "#5c5048", charTree: "#2a2322", mushroom: "#7ac04a", sporeCap: "#b6d957", scrapHeap: "#8a5a34", pearlShell: "#dfe8f0", frostSpike: "#bff1ff", emberVent: "#ff8a2a", inkPool: "#4a3a9a", crate: "#a8794a", ironRock: "#c0a890", goldRock: "#f0c040", crystalRock: "#c98bff", starRock: "#bcd0ff" };
 const mix = (a, b, t) => a + (b - a) * t;
 const reach = (now, goal, speed, dt) => now + (goal - now) * (1 - Math.exp(-speed * dt));
 const turn = (now, goal, speed, dt) => { let d = (goal - now) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return now + d * (1 - Math.exp(-speed * dt)); };
@@ -143,7 +159,7 @@ export function createView(canvas, overlay) {
   const MASK = 192, maskData = new Uint8Array(MASK * MASK), mask = new T.DataTexture(maskData, MASK, MASK, T.RedFormat);
   mask.magFilter = mask.minFilter = T.LinearFilter;
   const shared = Object.fromEntries(["sun", "deep", "shallow", "top", "low", "lamp"].map((k) => [k, { value: new T.Color() }]));
-  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() } });
+  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() }, drift: { value: new T.Vector2() }, span: { value: new T.Vector2(1, 100) }, haze: { value: new T.Vector4() }, isles: { value: 0 }, isle: { value: Array.from({ length: 6 }, () => new T.Vector4()) } });
   const water = new T.Mesh(new T.PlaneGeometry(320, 320, 160, 160).rotateX(-Math.PI / 2), new T.ShaderMaterial({ ...waterShader, uniforms: shared }));
   water.position.set(CENTER, -.42, CENTER); water.frustumCulled = false;
   const sky = new T.Mesh(new T.SphereGeometry(200, 32, 20), new T.ShaderMaterial({ ...skyShader, uniforms: shared, side: T.BackSide, depthWrite: false }));
@@ -165,7 +181,7 @@ export function createView(canvas, overlay) {
   ground2.frustumCulled = false; ground2.renderOrder = 1; scene.add(ground2);
   function updateSpots() {
     let n = 0;
-    const add = (x, y, size) => { if (n >= SPOTS || !S.floor.has(key(x, y))) return; dummy.position.set(x, .03, y); dummy.rotation.set(0, 0, 0); dummy.scale.set(size, 1, size); dummy.updateMatrix(); ground2.setMatrixAt(n++, dummy.matrix); };
+    const add = (x, y, size) => { const h = land.ground(x, y); if (n >= SPOTS || h === null || !S.sea && !S.floor.has(key(x, y))) return; dummy.position.set(x, h + .03, y); dummy.rotation.set(0, 0, 0); dummy.scale.set(size, 1, size); dummy.updateMatrix(); ground2.setMatrixAt(n++, dummy.matrix); };
     for (const p of S.players) if (!p.away) add(p.x, p.y, .85);
     for (const m of S.mobs) add(m.x, m.y, m.size * (MONSTERS[m.type].fly ? .75 : 1.05));
     for (const b of S.blocks.values()) add(b.x + .5, b.y + .5, 1.55);
@@ -186,6 +202,7 @@ export function createView(canvas, overlay) {
   const world = new T.Group(); scene.add(world);
   let floors = [], floorSign = "", S = null, P = null, people = [], flags = [], hour = -1, shake = 0, time = 0, menu = true, orbit = 0, slowFrames = 0, frames = 0;
   const focus = new T.Vector3(CENTER, 0, CENTER);
+  let cam = 30, pull = 1, styles = [];
   const views = { blocks: new Map(), mobs: new Map(), loot: new Map(), shots: new Map() };
 
   /* ---------- Particles and rings ---------- */
@@ -204,9 +221,11 @@ export function createView(canvas, overlay) {
   }
   function ring(x, y, color, size = 1.2, time = .45) {
     const r = rings.find((o) => o.userData.t >= o.userData.max) || rings[0];
-    Object.assign(r.userData, { t: 0, max: time, size }); r.material.color.set(color); r.position.set(x, S?.floor.has(key(x, y)) ? .06 : -.3, y); r.visible = true;
+    Object.assign(r.userData, { t: 0, max: time, size }); r.material.color.set(color); r.position.set(x, S?.floor.has(key(x, y)) ? .06 : (S?.sea && land.ground(x, y) || -.36) + .06, y); r.visible = true;
   }
   const say = (x, y, text, color = "#fff", size = 1, z = 1.3) => words.push({ x, y, z, text, color, size, life: .95 });
+  const land = createWorldView(scene, shared, { burst, ring, world, far: () => cam });
+  const wet = (o) => !S.floor.has(key(o.x, o.y)) && !(S.sea && dry(S, o.x, o.y));
   const blockColor = (id) => ITEMS[id]?.color || "#8a6038";
   const effects = {
     hit(e) { burst(e.x, e.z, e.y, "#ffe9b0", e.crit ? 12 : 5, { glow: true, size: .07, life: .3, speed: 4 }); say(e.x, e.y, String(Math.round(e.dmg)) + (e.crit ? "!" : ""), e.crit ? "#ffd23d" : "#ffffff", e.crit ? 1.5 : 1, e.z + .5); if (e.crit) shake = Math.max(shake, .1); },
@@ -254,6 +273,16 @@ machine(e) {
     stroke(e) { ring(e.x, e.y, "#cfeff7", 1, .7); burst(e.x + e.fx * .5, -.3, e.y + e.fy * .5, "#e2f8ff", 6, { up: 2.6, speed: 1.1, size: .07, low: -.45 }); },
     gasp(e) { burst(e.x, -.2, e.y, "#9fdcf2", 12, { up: 2, speed: .8, size: .1, low: -.4 }); say(e.x, e.y, "Out of breath!", "#ffb0a0", 1.1, .8); shake = Math.max(shake, .1); },
     word(e) { say(e.x, e.y, e.text, e.color); },
+    chop(e) { land.shake(e.id); burst(e.x, .7, e.y, CHIPS[e.node] || "#85888c", 6, { size: .08, up: 2.5 }); },
+    fell(e) { burst(e.x, .7, e.y, CHIPS[e.node] || "#85888c", 26, { size: .13, up: 4 }); burst(e.x, .4, e.y, "#d8ccb4", 10, { up: 1.4, size: .14 }); shake = Math.max(shake, .06); },
+    warn(e) { ring(e.x, e.y, "#ffe27a", 1.2, 1.2); }, cast(e) { ring(e.x, e.y, "#e8fbff", .7, .5); burst(e.x, -.3, e.y, "#d4f3ff", 5, { up: 2, size: .06, low: -.45 }); },
+    strike(e) { land.flash(); let x = e.x, y = e.y; for (let i = 0; i < 26; i++) { x = mix(x, e.x, .3) + (Math.random() - .5) * .45; y = mix(y, e.y, .3) + (Math.random() - .5) * .25; for (let k = 0; k < 2; k++) bits.push({ x, y: .1 + i * .28 + k * .14, z: y, vx: 0, vz: 0, vy: 0, size: .13, color: "#dfeaff", glow: true, low: 0, life: .22, max: .22, r: 0 }); } ring(e.x, e.y, "#ffffff", 1.6, .4); burst(e.x, .2, e.y, "#ffe27a", 18, { glow: true, speed: 4 }); shake = Math.max(shake, .25); },
+    whale(e) { ring(e.x, e.y, "#e8fbff", 5, 1); burst(e.x, 0, e.y, "#e8f8ff", 50, { up: 8, speed: 3, size: .14, low: -.45, life: 1.1 }); },
+    opened(e) { burst(e.x, .5, e.y, "#ffe27a", e.big ? 40 : 20, { glow: true, up: 4 }); ring(e.x, e.y, "#ffe27a", e.big ? 4 : 1.8, .6); if (e.big) shake = Math.max(shake, .3); },
+    turned(e) { ring(e.x, e.y, "#d8ccb4", 1.4, .4); say(e.x, e.y, e.sign, "#ffe27a", 1.1, 2); }, squeak(e) { ring(e.x, e.y, "#ffe27a", 2.4, .4); say(e.x, e.y, "SQUEAK!", "#ffe27a", 1.3, 1.8); },
+    part(e) { for (const [i, c] of ["#7fe3ff", "#ffffff"].entries()) ring(e.x, e.y, c, 3 + i * 2, .7 + i * .2); burst(e.x, .8, e.y, "#7fe3ff", 40, { glow: true, up: 6, life: 1 }); },
+    checkpoint() { ring(P.x, P.y, "#ffd23d", 7, 1.1); burst(P.x, 1, P.y, "#ffb52e", 60, { glow: true, up: 8, speed: 3, life: 1.3 }); }, blueprint() { ring(P.x, P.y, "#7fb8ff", 4, .9); burst(P.x, 1, P.y, "#9fd0ff", 50, { glow: true, up: 7, speed: 3, life: 1.2 }); },
+    quest() { burst(P.x, 1.2, P.y, "#8dff9a", 30, { glow: true, up: 5, life: .9 }); }, boss(e) { shake = .5; },
   };
 
   /* ---------- Raft ---------- */
@@ -298,6 +327,7 @@ machine(e) {
     }
     for (const [id, v] of map) if (!seen.has(id)) { world.remove(v); map.delete(id); }
   }
+  let hurtBlock = null, hurtLook = 0;
   const solidAt = (x, y) => { const b = S.blocks.get(key(x, y)); return b && defOf(b).solid && !defOf(b).door; };
   function updateBlock(v, b, dt) {
     const u = v.userData, def = defOf(b);
@@ -307,8 +337,8 @@ machine(e) {
     v.position.set(b.x + .5 + (b.shake > 0 ? Math.sin(time * 70) * .035 : 0), 0, b.y + .5);
     if (def.form === "gate") {
       const side = (solidAt(b.x, b.y - 1) || solidAt(b.x, b.y + 1)) && !(solidAt(b.x - 1, b.y) || solidAt(b.x + 1, b.y));
-      v.rotation.y = side ? Math.PI / 2 : 0;
-    }
+      v.rotation.y = side !== !!(b.rot & 1) ? Math.PI / 2 : 0;
+    } else v.rotation.y = -(b.rot || 0) * Math.PI / 2;
     if (u.lvl !== b.lvl) { u.studs?.removeFromParent(); u.lvl = b.lvl; if (b.lvl > 1) { u.studs = levelStuds(b.lvl - 1); v.add(u.studs); } }
     if (u.head) {
       const act = b.fire > 0 ? Math.sin(Math.min(1, b.fire / .3) * Math.PI) : 0;
@@ -319,7 +349,10 @@ machine(e) {
       else if (b.type === "magnet") u.head.rotation.y += dt * .8;
       else if (b.type === "mousetrap") u.head.rotation.x = reach(u.head.rotation.x, b.fire > 0 || b.cd > 0 && b.cd < 4.9 ? Math.PI : 0, b.fire > 0 ? 40 : 3, dt);
       else if (b.type === "glove") { u.angle = turn(u.angle || 0, b.angle || 0, 20, dt); u.head.rotation.y = u.angle; u.head.position.set(Math.sin(u.angle) * act * .75, .62, Math.cos(u.angle) * act * .75); }
-      else { u.angle = turn(u.angle || 0, b.angle || 0, 14, dt); u.head.rotation.y = u.angle; u.head.position.z = b.fire > 0 ? -Math.cos(u.angle) * .1 : 0; u.head.position.x = b.fire > 0 ? -Math.sin(u.angle) * .1 : 0; }
+      else if (b.type === "helm") { const s = S.sea, busy = S.players.some((p) => p.steer); u.spin = reach(u.spin || 0, busy && s ? Math.max(-1.6, Math.min(1.6, s.vx * .25)) : 0, 4, dt); u.head.rotation.z = -u.spin + (busy ? Math.sin(time * 2) * .06 : 0); }
+      else if (b.type === "repairDrone") { const o = hurtBlock || b; u.gx = reach(u.gx ?? b.x, o.x, 2, dt); u.gy = reach(u.gy ?? b.y, o.y, 2, dt); const dx = u.gx - b.x, dy = u.gy - b.y, a = -v.rotation.y; u.head.position.set(dx * Math.cos(a) + dy * Math.sin(a), 1.35 + Math.sin(time * 2.4 + b.x) * .12, -dx * Math.sin(a) + dy * Math.cos(a)); u.head.rotation.y += dt * 3; }
+      else if (["vortex", "moonLamp", "clockPost", "clam", "aquarium"].includes(b.type)) u.head.rotation.y += dt * ({ vortex: 3.4, clam: 0, clockPost: 0 }[b.type] ?? .6);
+      else { u.angle = turn(u.angle || 0, (b.angle || 0) - v.rotation.y, 14, dt); u.head.rotation.y = u.angle; u.head.position.z = b.fire > 0 ? -Math.cos(u.angle) * .1 : 0; u.head.position.x = b.fire > 0 ? -Math.sin(u.angle) * .1 : 0; }
     }
     if (b.type === "duck" && b.fire > 0) v.scale.y *= 1 - Math.sin(b.fire / .3 * Math.PI) * .3;
     const fire = b.type === "campfire" && v.getObjectByName("flame");
@@ -329,11 +362,11 @@ machine(e) {
   }
   const ball = new T.SphereGeometry(1, 20, 14).scale(.75, .75, .75).translate(0, .5, 0), bubbleSkin = new T.MeshStandardMaterial({ color: "#aee9ff", transparent: true, opacity: .33, roughness: .05, metalness: .1, depthWrite: false });
   function updateMob(v, m, dt) {
-    const u = v.userData, t = MONSTERS[m.type], swim = !S.floor.has(key(m.x, m.y)) && !t.fly;
+    const u = v.userData, t = MONSTERS[m.type], swim = !t.fly && wet(m), lift = S.sea ? land.ground(m.x, m.y) || 0 : 0;
     u.low = reach(u.low ?? -.5, swim ? -.42 * Math.min(1.2, m.size) - .1 : 0, 9, dt);
     u.angle = turn(u.angle ?? m.angle, m.angle, 10, dt);
     const lunge = m.bite > 0 ? Math.sin(m.bite / .25 * Math.PI) : 0, bob = t.fly ? Math.sin(m.t * 3) * .12 : Math.abs(Math.sin(m.t * 7)) * .035;
-    v.position.set(m.x + Math.sin(u.angle) * lunge * .18, u.low + m.z + bob, m.y + Math.cos(u.angle) * lunge * .18);
+    v.position.set(m.x + Math.sin(u.angle) * lunge * .18, u.low + lift + m.z + bob, m.y + Math.cos(u.angle) * lunge * .18);
     v.rotation.set(lunge * .3, u.angle, t.fly ? 0 : Math.sin(m.t * 7) * .05);
     u.age = (u.age ?? 0) + dt;
     const s = m.size * 1.12 * Math.min(1, .3 + u.age * 2), squash = m.hit > 0 ? .16 * m.hit / .15 : 0;
@@ -350,19 +383,22 @@ machine(e) {
     player.visible = !p.away;
     if (p.away) return;
     const u = player.userData, swing = p.swing > 0 ? Math.sin(p.swing / .18 * Math.PI) : 0;
-    dressPlayer(player, p.wear);
+    dressPlayer(player, p.wear, styles[p.id]?.skin);
+    u.lift = reach(u.lift ?? 0, S.sea && !p.swim ? land.ground(p.x, p.y) || 0 : 0, 12, dt); if (u.cape) u.cape.rotation.x = reach(u.cape.rotation.x, p.walk ? .75 + Math.sin(time * 9) * .08 : .12 + Math.sin(time * 1.6) * .04, 6, dt);
+    company(player, p, dt);
     u.angle = turn(u.angle ?? 0, Math.atan2(p.fx, p.fy), 20, dt);
     // lie: 0 upright, 1 flat in the water. deep: 0 on deck, 1 in the sea.
     u.deep = reach(u.deep ?? 0, p.swim ? 1 : 0, p.swim ? 9 : 14, dt); u.lie = reach(u.lie ?? 0, p.swim && p.walk ? 1 : 0, 7, dt);
     const { deep, lie } = u, hop = !p.swim && deep > .05 ? Math.sin(Math.min(1, deep) * Math.PI) * .3 : 0;
-    player.position.set(p.x - Math.sin(u.angle) * .62 * lie, Math.abs(Math.sin(p.walk)) * .05 * (1 - deep) + hop + deep * (mix(-1.02, -.44, lie) + Math.sin(time * 2.3) * .045), p.y - Math.cos(u.angle) * .62 * lie);
+    player.position.set(p.x - Math.sin(u.angle) * .62 * lie, Math.abs(Math.sin(p.walk)) * .05 * (1 - deep) + hop + deep * (mix(-1.02, -.44, lie) + Math.sin(time * 2.3) * .045) + u.lift, p.y - Math.cos(u.angle) * .62 * lie);
     player.rotation.set(lie * 1.32, u.angle, lie * Math.sin(p.walk * .5) * .16);
     u.head.rotation.x = -lie * .95;
     if (p.swim) u.wet = 4; else if (u.wet > 0) { u.wet -= dt; if (Math.random() < dt * 9 * u.wet / 4) burst(p.x, .5 + Math.random() * .5, p.y, "#bfe9f7", 1, { up: .3, speed: .3, size: .05 }); }
     u.body.rotation.x = p.walk ? .07 : 0; u.body.rotation.z = Math.sin(p.walk) * .04;
     u.body.scale.y = 1 + (p.walk ? 0 : Math.sin(time * 2.4) * .012);
     u.legs.forEach((l, i) => { l.rotation.x = p.swim ? Math.sin((lie > .3 ? p.walk * 1.6 : time * 5) + i * Math.PI) * .45 : Math.sin(p.walk + i * Math.PI) * .75 * (p.walk ? 1 : 0); });
-    const weapon = GEAR[p.wear.weapon];
+    const weapon = GEAR[p.wear.weapon], tool = p.fish > 0 ? "rod" : "";
+    if (u.tool !== tool) { u.tool = tool; u.rod?.removeFromParent(); u.rod = null; if (tool) { u.rod = makeItem(tool); u.rod.scale.setScalar(1.8); u.rod.rotation.set(.9, 0, 0); u.hands[1].add(u.rod); } if (u.worn.weapon?.objects[0]) u.worn.weapon.objects[0].visible = !tool; }
     u.hands.forEach((h, i) => {
       const q = i ? 1 : -1, walk = p.walk ? Math.sin(p.walk + i * Math.PI) * .12 : 0;
       h.rotation.set(0, 0, 0);
@@ -386,6 +422,17 @@ machine(e) {
     if (p.buffs.speed && p.walk && Math.random() < dt * 20) burst(p.x, .1, p.y, "#fff0b0", 1, { up: 1, speed: .4, size: .08 });
   }
 
+  // The small friend that follows you, and the trail behind your feet.
+  function company(player, p, dt) {
+    const u = player.userData, style = styles[p.id] || {};
+    if (style.pet && PETS[style.pet] && !u.pet) { u.pet = sculpt(`pet ${style.pet}`, PETS[style.pet]); u.pet.scale.setScalar(1.15); world.add(u.pet); Object.assign(u, { px: p.x - .8, py: p.y }); }
+    if (u.pet) {
+      const dx = p.x - u.px, dy = p.y - u.py, d = Math.hypot(dx, dy), fly = ["parrot", "ghostling"].includes(style.pet); if (d > 9) { u.px = p.x - .8; u.py = p.y; } else if (d > 1) { const k = Math.min(1, dt * 3.4) * (d - 1) / d; u.px += dx * k; u.py += dy * k; }
+      const moving = d > 1.15, low = S.floor.has(key(u.px, u.py)) ? 0 : S.sea && land.ground(u.px, u.py) || -.42; u.pet.visible = !p.away; u.pet.position.set(u.px, low + (fly ? .75 + Math.sin(time * 3) * .1 : Math.abs(Math.sin(time * 11)) * (moving ? .09 : 0)), u.py); u.pet.rotation.y = turn(u.pet.rotation.y, Math.atan2(dx, dy), 7, dt);
+    }
+    if (style.trail && p.walk && Math.random() < dt * 16) burst(p.x, p.swim ? -.3 : .12 + (u.lift || 0), p.y, TRAILS[style.trail][1], 1, { glow: style.trail !== "snow", up: 1.3, speed: .4, size: .09, life: .8, low: -.4 });
+  }
+
   /* ---------- Light ---------- */
   const COLORS = ["sun", "sky", "ground", "deep", "shallow", "top", "low"], NUMBERS = ["power", "hemi", "lamp"];
   for (const l of LIGHT) for (const n of COLORS) l[n] = new T.Color(l[n]);
@@ -396,6 +443,7 @@ machine(e) {
     // The moon hangs behind the raft, so you can see it mirrored in the water.
     return night ? dir.set(-.5 * Math.cos(a), .56 + .16 * Math.sin(a), -.62).normalize() : dir.set(-Math.cos(a), .3 + Math.sin(a) * .95, .4).normalize();
   }
+  const lampColor = (i) => LIGHTS[styles[i]?.light]?.[1] || "#ffd9a0";
   function light(dt) {
     const clock = Math.min(1, Math.max(0, 1 - S.left / S.long));
     if (hour < 0 && menu) hour = .1;
@@ -406,6 +454,7 @@ machine(e) {
     const i = Math.max(1, LIGHT.findIndex((l) => l.hour >= hour)), a = LIGHT[i - 1], b = LIGHT[i], t = (hour - a.hour) / (b.hour - a.hour);
     for (const n of COLORS) now[n].copy(a[n]).lerp(b[n], t);
     for (const n of NUMBERS) now[n] = mix(a[n], b[n], t);
+    if (!menu) land.tint(now, dt); else { shared.haze.value.w = 0; scene.fog = null; } if (scene.fog) shared.span.value.set(scene.fog.near, scene.fog.far);
     for (const n of ["sun", "deep", "shallow", "top", "low"]) shared[n].value.copy(now[n]);
     const k = now.lamp, night = hour >= 1;
     shared.sunPower.value = now.power; shared.time.value = time; shared.moon.value = night ? 1 : 0;
@@ -423,12 +472,12 @@ machine(e) {
     clouds.material.uniforms.strength.value = night ? .1 : .3 * Math.min(1, now.power / 2.5);
     const p = P, spots = [...S.blocks.values()].filter((b) => defOf(b).light).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
     lamps.forEach((l, i) => {
-      if (!i) { l.position.set(p.x, 1.7, p.y + .3); l.color.set("#ffd9a0"); l.intensity = 5 * k; l.distance = 7; return; }
+      if (!i) { l.position.set(p.x, 1.7, p.y + .3); l.color.set(lampColor(p.id)); l.intensity = 5 * k; l.distance = 7; return; }
       const b = spots[i - 1];
       l.intensity = b ? (6 + b.lvl * 2 + Math.sin(time * 11 + i) * .9) * (.15 + .85 * k) : 0;
-      if (b) { l.position.set(b.x + .5, b.type === "lantern" ? 1.1 : .8, b.y + .5); l.color.set(b.type === "eelTank" ? "#6fe6ff" : "#ff9a45"); l.distance = 6 + b.lvl; }
+      if (b) { l.position.set(b.x + .5, b.type === "lantern" ? 1.1 : .8, b.y + .5); l.color.set(["eelTank", "tesla", "barrier", "aquarium"].includes(b.type) ? "#6fe6ff" : b.type === "moonLamp" ? "#cfe0ff" : b.type === "lantern" && styles[0]?.light ? lampColor(0) : "#ff9a45"); l.distance = 6 + b.lvl; }
     });
-    shared.lampPos.value.set(p.x, 0, p.y); shared.lamp.value.set("#ffd9a0").multiplyScalar(k * .25);
+    shared.lampPos.value.set(p.x, 0, p.y); shared.lamp.value.set(lampColor(p.id)).multiplyScalar(k * .25);
   }
 
   /* ---------- Camera ---------- */
@@ -449,8 +498,11 @@ machine(e) {
       return;
     }
     // Between "Normal" and "Close" of the first prototype.
-    const tile = Math.max(40, Math.min(w / 10, Math.min(w / 17, (h - 100) / 11.2) * 1.22, 92 * scale)), far = h / (2 * tile * Math.tan(FOV * Math.PI / 360));
-    focus.x = reach(focus.x, mix(CENTER, P.x, .72), 5, dt); focus.z = reach(focus.z, mix(CENTER, P.y, .72) + .25, 5, dt);
+    const tile = Math.max(40, Math.min(w / 10, Math.min(w / 17, (h - 100) / 11.2) * 1.22, 92 * scale)), far = h / (2 * tile * Math.tan(FOV * Math.PI / 360)) * pull;
+    // On an island the camera goes along with you. While sailing it moves back, so you see more of the sea.
+    const loose = S.sea ? mix(.72, 1, Math.max(0, Math.min(1, (Math.hypot(P.x - CENTER, P.y - CENTER) - 4) / 5))) : .72, ahead = P.steer ? 1.1 : 0;
+    pull = reach(pull, P.steer ? 1.55 : S.sea?.fight ? 1.18 : 1, 2.2, dt); cam = far;
+    focus.x = reach(focus.x, mix(CENTER, P.x, loose) + ahead * (S.sea?.vx || 0) * .3, 5, dt); focus.z = reach(focus.z, mix(CENTER, P.y, loose) + .25 + ahead * (S.sea?.vy || 0) * .3, 5, dt);
     shake = Math.max(0, shake - dt * .9);
     const j = shake * shake * 2.2;
     camera.position.set(focus.x + Math.sin(time * 61) * j, Math.sin(PITCH) * far + Math.sin(time * 47) * j, focus.z + Math.cos(PITCH) * far);
@@ -471,12 +523,12 @@ machine(e) {
   function showBuild(build) {
     const id = build?.at ? build.id : null;
     if (id !== ghostId) { ghost?.removeFromParent(); ghost = id && makeBlock(id); ghostId = id; if (ghost) { scene.add(ghost); ghost.traverse((o) => { o.castShadow = false; }); } }
-    const face = !build && !menu && S && !S.over && !P.down ? facing(S, P) : null;
+    const face = !build && !menu && S && !S.over && !P.down ? focusOf(S, P)?.b : null;
     outline.visible = !!(id || face);
     if (ghost) {
       const good = build.ok ? basics().good : basics().bad;
       ghost.traverse((o) => { if (o.isMesh) o.material = good; });
-      ghost.position.set(build.at.x + .5, .02 + Math.sin(time * 5) * .02, build.at.y + .5);
+      ghost.position.set(build.at.x + .5, .02 + Math.sin(time * 5) * .02, build.at.y + .5); ghost.rotation.y = reach(ghost.rotation.y, -(build.rot || 0) * Math.PI / 2, 18, .016);
       outline.position.set(build.at.x + .5, .02, build.at.y + .5);
       outline.children.forEach((c) => c.material.color.set(build.ok ? "#8dff9a" : "#ff4a4a"));
     } else if (face) { outline.position.set(face.x + .5, .02, face.y + .5); outline.children.forEach((c) => c.material.color.set("#ffffff")); }
@@ -491,6 +543,7 @@ machine(e) {
   function drawOverlay(dt) {
     paint.clearRect(0, 0, width, height);
     if (menu) return;
+    land.overlay(paint, width, height, dt, project, P, scale, (x, y, text, color, size) => { paint.textAlign = "center"; paint.font = `900 ${Math.round(size * scale)}px "Arial Rounded MT Bold", "Trebuchet MS", sans-serif`; paint.lineWidth = 4 * scale; paint.lineJoin = "round"; paint.strokeStyle = "#1c1216"; paint.strokeText(text, x, y); paint.fillStyle = color; paint.fillText(text, x, y); });
     for (const m of S.mobs) if (m.hp < m.max && !MONSTERS[m.type].boss) bar(m.x, m.y, m.z + m.size * 1.45, m.hp / m.max, "#e23b3b", 34 + m.size * 12);
     for (const b of S.blocks.values()) if (b.hp < b.max - .5) bar(b.x + .5, b.y + .5, 1.35, b.hp / b.max, "#5fd06f", 40);
     for (const p of S.players) if (p !== P && !p.away) { // your friend
@@ -547,7 +600,7 @@ machine(e) {
       s.environment = environment(r); s.environmentIntensity = .7;
       studio = { c, r, s, cam };
     }
-    const { c, r, s, cam } = studio, block = BLOCKS[id], gear = GEAR[id], mob = id.startsWith("mob:") && id.split(":"), look = id.startsWith("look:") && JSON.parse(id.slice(5)), model = look ? makePlayer(look) : mob ? makeMonster(mob[1], mob[2]) : makeAnything(id), holder = new T.Group();
+    const { c, r, s, cam } = studio, block = BLOCKS[id], gear = GEAR[id], mob = id.startsWith("mob:") && id.split(":"), look = id.startsWith("look:") && JSON.parse(id.slice(5)), pet = id.startsWith("pet:") && PETS[id.slice(4)], model = look ? makePlayer(look, look.dress) : pet ? sculpt(`pet ${id.slice(4)}`, pet) : id.startsWith("ship:") ? sculpt(`ship ${id.slice(5)} `, SHIP[id.slice(5)]) : id.startsWith("thing:") ? sculpt(`thing ${id.slice(6)}`, THINGS[id.slice(6)]) : mob ? makeMonster(mob[1], mob[2]) : makeAnything(id), holder = new T.Group();
     if (gear?.slot === "weapon") model.rotation.set(0, gear.kind === "bow" && id !== "iceStaff" && id !== "slingshot" ? Math.PI / 2 : 0, gear.id === "slingshot" ? 0 : -.75);
     else model.rotation.y = block ? .6 : .35;
     holder.add(model); s.add(holder);
@@ -567,13 +620,16 @@ machine(e) {
   /* ---------- Every frame ---------- */
   return {
     icon, tileAt, project,
+    // The spot on the ground under the mouse.
+    pointAt(px, py) { ray.setFromCamera(new T.Vector2(px / width * 2 - 1, 1 - py / height * 2), camera); return ray.ray.intersectPlane(ground, spot) ? { x: spot.x, y: spot.z } : null; },
     hasIcon: (id) => icons.has(id),
     // me = which of the players is you; crew = the name, character and flag of everyone on board
     setGame(state, me = 0, crew = []) {
-      S = state; P = S.players[me]; hour = -1;
-      for (const o of [...people, ...flags]) { o.userData.dispose?.(); world.remove(o); }
-      people = S.players.map((p) => { const o = makePlayer(p.look); o.scale.setScalar(1.12); o.rotation.order = "YXZ"; world.add(o); return o; });
-      flags = S.players.map((p, i) => { const f = makeFlag(crew[i]?.flag, i ? 1 : -1); f.position.set(i ? 9.08 : -.08, 0, 2.6); world.add(f); return f; });
+      S = state; P = S.players[me]; hour = -1; styles = S.players.map((p, i) => crew[i]?.style || {}); pull = 1; hurtBlock = null; land.setGame(S);
+      const deck = RAFTS[styles[0].raft]; basics().raft.color.set(deck?.[1] || "#ffffff").multiplyScalar(deck?.[2] || 1);
+      for (const o of [...people, ...flags]) { o.userData.dispose?.(); o.userData.pet?.removeFromParent(); world.remove(o); }
+      people = S.players.map((p, i) => { const o = makePlayer(p.look, styles[i]); o.scale.setScalar(1.12); o.rotation.order = "YXZ"; world.add(o); return o; });
+      flags = S.players.map((p, i) => { const f = makeFlag(crew[i]?.flag, i ? 1 : -1, FLAGS[styles[i].flag]?.[1]); f.position.set(i ? 9.08 : -.08, 0, 2.6); world.add(f); return f; });
       words.length = bits.length = 0; for (const m of Object.values(views)) { for (const v of m.values()) world.remove(v); m.clear(); }
     },
     setScale(v) { scale = v; },
@@ -582,11 +638,12 @@ machine(e) {
     render(dt, build) {
       time += dt;
       rebuildFloor();
-      place(dt); light(dt); S.players.forEach((p, i) => updatePlayer(people[i], p, dt)); for (const f of flags) f.userData.wave(time);
+      if ((hurtLook -= dt) <= 0) { hurtLook = .4; hurtBlock = null; for (const b of S.blocks.values()) if (b.hp < b.max * .99 && (!hurtBlock || b.hp / b.max < hurtBlock.hp / hurtBlock.max)) hurtBlock = b; }
+      place(dt); land.update(dt, time, P, { sail: styles[0]?.sail, sailColor: SAILS[styles[0]?.sail]?.[1] }); light(dt); S.players.forEach((p, i) => updatePlayer(people[i], p, dt)); for (const f of flags) f.userData.wave(time);
       sync(views.blocks, S.blocks.values(), (b) => makeBlock(b.type), (v, b) => updateBlock(v, b, dt));
       sync(views.mobs, S.mobs, (m) => lightShadow(makeMonster(m.type, m.variant)), (v, m) => updateMob(v, m, dt));
-      sync(views.loot, S.loot, (l) => { const g = makeItem(l.item); g.scale.setScalar(.85); return g; }, (v, l) => { v.position.set(l.x, l.z + .06 + Math.sin(time * 3 + l.id) * .04, l.y); v.rotation.y = time * 1.4 + l.id; v.visible = l.life > 6 || Math.floor(time * 8) % 2 === 0; });
-      sync(views.shots, S.shots, (s) => makeShot(s.kind), (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob) v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
+      sync(views.loot, S.loot, (l) => { const g = makeItem(l.item); g.scale.setScalar(.85); return g; }, (v, l) => { v.position.set(l.x, l.z + .06 + Math.sin(time * 3 + l.id) * .04 + (S.sea ? land.ground(l.x, l.y) ?? -.38 : 0), l.y); v.rotation.y = time * 1.4 + l.id; v.visible = l.life > 6 || Math.floor(time * 8) % 2 === 0; });
+      sync(views.shots, S.shots, (s) => makeShot(s.kind), (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.kind === "bolt" ? .06 + (S.sea && land.ground(s.x, s.y) || 0) : s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob && s.kind !== "bolt") v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
       world.rotation.z = Math.sin(time * .8) * .0035; world.rotation.x = Math.sin(time * .63) * .003;
       showBuild(build); updateBits(dt); updateSpots();
       renderer.render(scene, camera);
