@@ -1,5 +1,7 @@
 // The rules of the game. No drawing and no page here, so it also runs in tests and for two players over the internet.
 import { RULES, ITEMS, CROPS, BLOCKS, FISTS, GEAR, RECIPES, MONSTERS, VARIANTS, UPGRADES, BASE_STATS, GOALS, nightLength, dayLength } from "./data.js";
+import { blueprintsFor } from "./blueprints.js";
+import * as Sea from "./campaign.js";
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -8,14 +10,14 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const CENTER = RULES.size / 2;
 
 // Seeded random numbers, one row per subject: two players with the same seed get the same luck.
-function roll(S, row = "misc") {
+export function roll(S, row = "misc") {
   const a = S.dice[row] = S.dice[row] + 0x6D2B79F5 | 0;
   let t = Math.imul(a ^ a >>> 15, 1 | a);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
   return ((t ^ t >>> 14) >>> 0) / 4294967296;
 }
-const pick = (S, row, list) => list[Math.floor(roll(S, row) * list.length)];
-function weighted(S, row, entries) {
+export const pick = (S, row, list) => list[Math.floor(roll(S, row) * list.length)];
+export function weighted(S, row, entries) {
   let left = roll(S, row) * entries.reduce((sum, e) => sum + e[1], 0);
   for (const [value, odds] of entries) if ((left -= odds) < 0) return value;
   return entries[0][0];
@@ -23,20 +25,23 @@ function weighted(S, row, entries) {
 
 function createPlayer(id, look = {}) {
   return {
-    id, look, x: CENTER + (id ? .8 : 0), y: CENTER + .5, z: 0, fx: 0, fy: 1, hp: 100, cd: 0, swing: 0, hand: 1, hurt: 0, walk: 0, safe: 99, swim: false, breath: RULES.breath, gasp: 0, gasps: 0, stroke: 0,
+    id, look, x: CENTER + (id ? .8 : 0), y: CENTER + .5, z: 0, fx: 0, fy: 1, hp: 100, cd: 0, swing: 0, hand: 1, hurt: 0, walk: 0, safe: 99, swim: false, steer: false, fish: 0, fallen: 0, breath: RULES.breath, gasp: 0, gasps: 0, stroke: 0,
     down: false, ready: false, away: false, buffs: {}, hidden: 0, shield: 0, lucky: 0, rage: 0, slip: 0, hits: 0, bubbles: 0, revived: 0, kills: 0,
     bar: Array(RULES.slots).fill(null), sel: -1, back: -1, wear: { weapon: null, helmet: null, chest: null, boots: null, trinket: null },
     taken: {}, choices: null, owed: 0, stats: { ...BASE_STATS },
   };
 }
-export function createGame(seed = Math.floor(Math.random() * 2 ** 31), looks = [{}]) {
+// mode: endless, campaign or versus. bps: the blueprints the players own; nobody has any in versus.
+export function createGame(seed = Math.floor(Math.random() * 2 ** 31), looks = [{}], { mode = "endless", bps = [] } = {}) {
   const S = {
-    seed, dice: { spawn: seed | 0, loot: seed + 1 | 0, up: seed + 2 | 0, up2: seed + 2 | 0, misc: seed + 3 | 0 },
+    mode, bps: mode === "versus" ? [] : [...bps], tally: {}, sea: null,
+    seed, dice: { sea: seed + 4 | 0, spawn: seed | 0, loot: seed + 1 | 0, up: seed + 2 | 0, up2: seed + 2 | 0, misc: seed + 3 | 0 },
     time: 0, day: true, night: 0, left: RULES.start, long: RULES.start, spawn: 0, boss: null, kills: 0, over: false, nextId: 1, lvl: 1, xp: 0, goal: 0, made: {},
     items: {}, gear: {}, seen: new Set(), floor: new Map(), blocks: new Map(), mobs: [], loot: [], shots: [], events: [],
     players: looks.map((look, i) => createPlayer(i, look)),
   };
   for (let x = 0; x < RULES.size; x++) for (let y = 0; y < RULES.size; y++) S.floor.set(key(x, y), 1);
+  if (mode === "campaign") { Sea.begin(S); return S; }
   // A little wood washed up on the raft, so there is something to do before the first night.
   const spots = [[1.3, 1.5], [7.6, 1.2], [1.4, 7.4], [7.5, 7.6], [4.6, 1.1]];
   for (const [id, n] of [["wood", 2], ["wood", 2], ["wood", 2], ["wood", 1], ["coconut", 1]]) {
@@ -46,9 +51,12 @@ export function createGame(seed = Math.floor(Math.random() * 2 ** 31), looks = [
   return S;
 }
 
-const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
-const fail = (S, p, text) => { emit(S, "no", { who: p.id, text }); return false; };
-const have = (S, id) => S.items[id] || 0;
+export const emit = (S, type, data = {}) => { S.events.push({ type, ...data }); };
+export const count = (S, what, n = 1) => { S.tally[what] = (S.tally[what] || 0) + n; }; // everything that achievements look at
+// How strong monsters are: the night, or in the Campaign the part of the sea you are in.
+export const level = (S) => S.sea ? S.sea.threat : S.night;
+export const fail = (S, p, text) => { emit(S, "no", { who: p.id, text }); return false; };
+export const have = (S, id) => S.items[id] || 0;
 export const canPay = (S, cost) => Object.entries(cost).every(([id, n]) => have(S, id) >= n);
 export const affordable = (S, cost) => Math.min(...Object.entries(cost).map(([id, n]) => Math.floor(have(S, id) / n)));
 function spend(S, id, n = 1) {
@@ -58,7 +66,7 @@ function spend(S, id, n = 1) {
     for (const p of S.players) { const i = p.bar.indexOf(id); if (i >= 0) { p.bar[i] = null; if (p.sel === i) backToWeapon(p); } }
   }
 }
-const pay = (S, cost) => { for (const [id, n] of Object.entries(cost)) spend(S, id, n); };
+export const pay = (S, cost) => { for (const [id, n] of Object.entries(cost)) spend(S, id, n); };
 export function give(S, id, n = 1, p = S.players[0]) {
   S.items[id] = have(S, id) + n; S.seen.add(id);
   if (ITEMS[id].heal && !p.bar.some((b) => ITEMS[b]?.heal)) { const i = p.bar.indexOf(null); if (i >= 0) p.bar[i] = id; } // your first food goes in by itself
@@ -69,20 +77,26 @@ export const levelBonus = (lvl) => 1 + .5 * (lvl - 1);
 export const gearBonus = (lvl) => 1 + .2 * (lvl - 1);
 export const xpNeed = (S) => Math.round(22 + S.lvl * 16 + S.lvl ** 2 * 1.5);
 const buff = (p, stat) => p.buffs[stat] ? p.buffs[stat].mul : 1;
-const alive = (S) => S.players.filter((p) => !p.down && !p.away);
+export const alive = (S) => S.players.filter((p) => !p.down && !p.away);
 
 // Everything a player picked and wears, added up.
 function refreshStats(p) {
   const s = p.stats = { ...BASE_STATS }, add = (stat, how, value) => { s[stat] = how === "add" ? s[stat] + value : s[stat] * value; };
   for (const [id, n] of Object.entries(p.taken)) for (let i = 0; i < n; i++) add(UPGRADES[id].stat, UPGRADES[id].how, UPGRADES[id].value);
-  for (const g of GEAR[p.wear.trinket]?.gives || []) add(...g);
-  p.hp = Math.min(p.hp, s.max); p.breath = Math.min(p.breath, s.breath);
+  for (const id of Object.values(p.wear)) for (const g of GEAR[id]?.gives || []) add(...g);
+  p.hp = Math.min(p.hp, s.max); p.breath = Math.min(p.breath, s.breath + 27);
+}
+
+// A blueprint for everybody in this game. It also goes to their accounts.
+export function unlock(S, id) {
+  if (S.cheat || S.mode === "versus" || S.bps.includes(id)) return;
+  S.bps.push(id); count(S, "blueprints"); emit(S, "blueprint", { id });
 }
 
 /* ---------- Hotbar: only what is in here can be used ---------- */
 
 const isWeapon = (id) => GEAR[id]?.slot === "weapon";
-export const fitsBar = (id) => isWeapon(id) || ["block", "food", "seed", "special"].includes(ITEMS[id]?.kind);
+export const fitsBar = (id) => isWeapon(id) || ["block", "food", "seed", "special", "tool"].includes(ITEMS[id]?.kind);
 export const held = (p) => p.bar[p.sel] || null;
 function select(p, i) {
   if (isWeapon(held(p))) p.back = p.sel;
@@ -131,6 +145,7 @@ export function placeProblem(S, p, id, x, y) {
     if (S.floor.has(k)) return "The raft is already here";
     if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => S.floor.has(key(x + a, y + b)))) return "Must touch the raft";
     if (Math.hypot(x - CENTER, y - CENTER) > 20) return "Too far from the middle";
+    if (S.sea && Sea.landUnder(S, x + .5, y + .5)) return "There is land here";
   } else {
     if (!S.floor.has(k)) return "That is the sea";
     if (S.blocks.has(k)) return "Something is already here";
@@ -160,7 +175,7 @@ export const bestFood = (S, p) => { // the smallest food that fills you up, so g
   const list = p.bar.filter((id) => ITEMS[id]?.heal && have(S, id)).sort((a, b) => ITEMS[a].heal - ITEMS[b].heal), missing = p.stats.max - p.hp;
   return list.find((id) => ITEMS[id].heal * p.stats.food >= missing) || list.at(-1) || null;
 };
-const heal = (p, n) => { p.hp = Math.min(p.stats.max, p.hp + n); };
+export const heal = (p, n) => { p.hp = Math.min(p.stats.max, p.hp + n); };
 function eat(S, p, id) {
   const food = ITEMS[id];
   if (p.hp >= p.stats.max && !food.buff) return fail(S, p, "You are not hungry");
@@ -169,7 +184,7 @@ function eat(S, p, id) {
   heal(p, n);
   if (food.buff) p.buffs[food.buff[0]] = { mul: food.buff[1], left: food.buff[2] * p.stats.buffTime, food: id };
   if (p.stats.stomach) p.shield = Math.max(p.shield, p.stats.stomach);
-  emit(S, "eat", { x: p.x, y: p.y, heal: n });
+  emit(S, "eat", { x: p.x, y: p.y, heal: n }); count(S, "eaten");
 }
 const blockHere = (S, x, y) => S.blocks.get(`${x},${y}`);
 export const near = (S, p, type) => [...S.blocks.values()].find((b) => b.type === type && Math.hypot(b.x + .5 - p.x, b.y + .5 - p.y) < 3.5);
@@ -185,16 +200,24 @@ const ACTIONS = {
     if (!S.gear[id] || isWeapon(id)) return;
     const slot = GEAR[id].slot; p.wear[slot] = p.wear[slot] === id ? null : id; refreshStats(p); emit(S, "equip", { who: p.id });
   },
-  place(S, p, x, y) {
+  place(S, p, x, y, rot = 0) {
     const id = held(p), def = BLOCKS[id];
     if (!def) return;
     const problem = placeProblem(S, p, id, x, y);
     if (problem) return fail(S, p, problem);
     spend(S, id);
     if (def.form === "floor") S.floor.set(key(x, y), 1);
-    else { const max = Math.round(def.hp * p.stats.blockHp); S.blocks.set(key(x, y), { id: S.nextId++, type: id, x, y, lvl: 1, hp: max, max, cd: 0, crop: null, by: p.id }); }
+    else { const max = Math.round(def.hp * p.stats.blockHp); S.blocks.set(key(x, y), { id: S.nextId++, type: id, x, y, lvl: 1, hp: max, max, cd: 0, crop: null, by: p.id, rot: rot & 3 }); }
     S.made[`put ${id}`] = (S.made[`put ${id}`] || 0) + 1;
-    emit(S, "place", { x: x + .5, y: y + .5, block: id });
+    emit(S, "place", { x: x + .5, y: y + .5, block: id }); count(S, "placed"); if (def.form === "floor") count(S, "planks");
+  },
+  // Pick up a block and put it somewhere else. It keeps its level.
+  move(S, p, x, y, tx, ty, rot = 0) {
+    const b = blockHere(S, x, y), problem = b && moveProblem(S, p, b, tx, ty);
+    if (!b) return;
+    if (problem) return fail(S, p, problem);
+    S.blocks.delete(key(x, y)); Object.assign(b, { x: tx, y: ty, rot: rot & 3 }); S.blocks.set(key(tx, ty), b);
+    emit(S, "place", { x: tx + .5, y: ty + .5, block: b.type }); count(S, "moved");
   },
   upgrade(S, p, x, y) {
     const b = blockHere(S, x, y), cost = b && upgradeCost(b);
@@ -202,16 +225,17 @@ const ACTIONS = {
     pay(S, cost);
     const old = b.max;
     b.max = Math.round(b.max / levelBonus(b.lvl) * levelBonus(b.lvl + 1)); b.lvl++; b.hp += b.max - old;
-    emit(S, "upgrade", { x: x + .5, y: y + .5 });
+    emit(S, "upgrade", { x: x + .5, y: y + .5 }); count(S, "upgraded"); if (b.lvl === RULES.maxLevel) count(S, "maxed");
   },
   repair(S, p, x, y) {
     const b = blockHere(S, x, y), cost = b && repairCost(b);
     if (!cost || !canPay(S, cost)) return fail(S, p, "Not enough materials");
-    pay(S, cost); b.hp = b.max; emit(S, "place", { x: x + .5, y: y + .5, block: b.type });
+    pay(S, cost); b.hp = b.max; emit(S, "place", { x: x + .5, y: y + .5, block: b.type }); count(S, "repaired");
   },
   remove(S, p, x, y) { // you get the block back, unless it is nearly broken
     const b = blockHere(S, x, y);
     if (!b) return;
+    if (defOf(b).safe) return fail(S, p, "You cannot sail without this. You can move it.");
     S.blocks.delete(key(x, y));
     if (b.hp > b.max * .4) give(S, b.type, 1, p);
     emit(S, "remove", { x: x + .5, y: y + .5, block: b.type });
@@ -219,6 +243,7 @@ const ACTIONS = {
   craft(S, p, id, n = 1) {
     const r = RECIPES[id];
     if (!r || GEAR[id] && S.gear[id]) return;
+    if (ITEMS[id].blueprint && !S.bps.includes(id)) return fail(S, p, "You need the blueprint for this");
     const station = r.need[0] === "hand" ? null : near(S, p, r.need[0]);
     if (!unlocked(r.need, station)) return fail(S, p, `Stand next to a ${BLOCKS[r.need[0]].name}`);
     let done = 0;
@@ -232,14 +257,14 @@ const ACTIONS = {
       } else give(S, r.out, r.n, p);
     }
     if (!done) return fail(S, p, "Not enough materials");
-    if (["block", "special", "food"].includes(ITEMS[id].kind) && !p.bar.includes(id) && p.bar.includes(null)) putInBar(p, id);
+    if (["block", "special", "food", "tool"].includes(ITEMS[id].kind) && !p.bar.includes(id) && p.bar.includes(null)) putInBar(p, id);
     S.made[id] = (S.made[id] || 0) + done * r.n;
-    emit(S, "craft", { who: p.id, item: id, n: done * r.n });
+    emit(S, "craft", { who: p.id, item: id, n: done * r.n }); count(S, "crafted", done); if (ITEMS[id].blueprint) count(S, "blueprinted", done); if (GEAR[id]) count(S, "geared"); if (r.need[0] === "campfire") count(S, "cooked", done);
   },
   upgradeGear(S, p, id) {
     const cost = gearUpCost(S, id);
     if (!cost || !canPay(S, cost)) return fail(S, p, "Not enough materials");
-    pay(S, cost); S.gear[id]++; emit(S, "upgrade", { x: p.x, y: p.y });
+    pay(S, cost); S.gear[id]++; emit(S, "upgrade", { x: p.x, y: p.y }); count(S, "upgraded"); if (S.gear[id] === RULES.maxLevel) count(S, "maxedGear");
   },
   // Food, seeds and special items in the hotbar are used at once.
   use(S, p, id) {
@@ -247,10 +272,12 @@ const ACTIONS = {
     if (!it || p.down || !have(S, id) || !p.bar.includes(id)) return fail(S, p, "You have none left");
     if (it.heal) return eat(S, p, id);
     if (it.kind === "seed") return ACTIONS.plant(S, p, id);
+    if (id === "hammer") { const b = facing(S, p); return b && repairCost(b) ? ACTIONS.repair(S, p, b.x, b.y) : fail(S, p, "Look at a damaged block"); }
+    if (id === "rod") return cast(S, p);
     if (it.kind !== "special") return;
     if (SPECIALS[id](S, p) === false) return;
     if (roll(S) >= p.stats.pockets) spend(S, id);
-    emit(S, "special", { x: p.x, y: p.y, item: id });
+    emit(S, "special", { x: p.x, y: p.y, item: id }); count(S, "specials");
   },
   plant(S, p, seed, x, y) {
     const b = x === undefined ? facing(S, p) : blockHere(S, x, y);
@@ -265,7 +292,7 @@ const ACTIONS = {
     if (!b?.crop || b.crop.days > 0) return;
     const crop = CROPS[b.crop.id], n = crop.n + p.stats.harvest + b.lvl - 1;
     give(S, crop.gives, n, p); give(S, `${b.crop.id}Seed`, 1, p);
-    emit(S, "harvest", { x: b.x + .5, y: b.y + .5, item: crop.gives, n });
+    emit(S, "harvest", { x: b.x + .5, y: b.y + .5, item: crop.gives, n }); count(S, "harvested");
     b.crop = null;
   },
   opened(S) { S.made.open = 1; },
@@ -279,25 +306,50 @@ const ACTIONS = {
     offerUpgrade(S, p);
   },
   ready(S, p) { if (S.day && !S.over) { p.ready = !p.ready; emit(S, "ready", { who: p.id, on: p.ready }); } },
-  // For testing: take anything you like.
+  steer(S, p) { Sea.steer(S, p); },
+  touch(S, p, id, n) { Sea.touch(S, p, id, n); }, trade(S, p, id, i) { Sea.trade(S, p, id, i); }, quest(S, p, id) { Sea.quest(S, p, id); }, part(S, p, id) { Sea.part(S, p, id); }, bounty(S, p) { if (S.sea) Sea.bounty(S, p); },
+  mark(S, p, x, y, kind = 0) { Sea.mark(S, x, y, kind); },
+  // For testing: take anything you like. Such a game never counts for records or rewards.
   take(S, p, id) {
+    S.cheat = 1;
     if (GEAR[id]) { S.gear[id] ||= 1; S.seen.add(id); if (isWeapon(id)) { if (!p.bar.includes(id)) keepWeapon(p, id); } else { p.wear[GEAR[id].slot] = id; refreshStats(p); } }
     else { give(S, id, ITEMS[id].kind === "mat" ? 50 : 10, p); if (fitsBar(id)) { const i = putInBar(p, id); if (BLOCKS[id] && S.day) select(p, i); } }
     emit(S, "craft", { who: p.id });
   },
-  takeAll(S, p) { for (const it of Object.values(ITEMS)) if (["mat", "seed"].includes(it.kind)) give(S, it.id, 50, p); emit(S, "craft", { who: p.id }); },
+  takeAll(S, p) { S.cheat = 1; for (const it of Object.values(ITEMS)) if (["mat", "seed"].includes(it.kind)) give(S, it.id, 50, p); emit(S, "craft", { who: p.id }); },
 };
 export function act(S, p, name, ...args) {
   if (S.over || !Object.hasOwn(ACTIONS, name) || p.choices && name !== "choose") return;
-  if (args.some((a) => typeof a === "number" ? !Number.isFinite(a) : typeof a !== "string") || ["place", "upgrade", "repair", "remove", "harvest"].includes(name) && !args.every(Number.isInteger)) return;
-  if (typeof args[0] === "string" && name !== "takeOut" && !Object.hasOwn(ITEMS, args[0])) return;
+  if (args.some((a) => typeof a === "number" ? !Number.isFinite(a) : typeof a !== "string") || ["place", "move", "upgrade", "repair", "remove", "harvest"].includes(name) && !args.every(Number.isInteger)) return;
+  if (["touch", "trade", "quest", "part", "steer", "mark"].includes(name)) { if (!S.sea || S.over || !["steer", "mark"].includes(name) && typeof args[0] !== "string") return; }
+  else if (typeof args[0] === "string" && name !== "takeOut" && !Object.hasOwn(ITEMS, args[0])) return;
   if (p.down && !["choose", "ready"].includes(name)) return;
   ACTIONS[name](S, p, ...args);
 }
 
 /* ---------- Special items ---------- */
 
-const around = (S, x, y, r) => S.mobs.filter((m) => !m.dead && Math.hypot(m.x - x, m.y - y) < r + m.size * .3);
+export function moveProblem(S, p, b, x, y) {
+  if (b.x === x && b.y === y) return "";
+  const had = S.items[b.type]; S.items[b.type] = 1; // moving costs nothing
+  const problem = placeProblem(S, p, b.type, x, y);
+  if (had) S.items[b.type] = had; else delete S.items[b.type];
+  return problem;
+}
+// Fishing: stand still at the water for a moment.
+const waterNear = (S, p) => [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].some(([a, b]) => !S.floor.has(key(p.x + a, p.y + b)) && !(S.sea && Sea.landUnder(S, p.x + a, p.y + b)));
+function cast(S, p) {
+  if (p.fish > 0) return;
+  if (p.swim || !waterNear(S, p)) return fail(S, p, "Stand next to the water");
+  p.fish = 1.6 + roll(S) * 1.8; emit(S, "cast", { who: p.id, x: p.x + p.fx, y: p.y + p.fy });
+}
+function reelIn(S, p) {
+  const extra = S.sea && Sea.catchOf(S), id = extra || (roll(S) < .82 ? "fish" : roll(S) < .6 ? "wood" : "slime");
+  if (S.seen.has(id) || id === "fish") { give(S, id, 1, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: id, n: 1 }); } else give(S, id, 1, p);
+  count(S, "caught"); if (S.sea) S.sea.counts.caught = (S.sea.counts.caught || 0) + 1;
+  emit(S, "splash", { x: p.x + p.fx, y: p.y + p.fy });
+}
+export const around = (S, x, y, r) => S.mobs.filter((m) => !m.dead && Math.hypot(m.x - x, m.y - y) < r + m.size * .3);
 const boomSize = (S, p, r) => r * p.stats.boom;
 // Throws land on the nearest group, or a bit in front of you.
 function target(S, p, range = 6) {
@@ -313,25 +365,33 @@ const SPECIALS = {
   conch(S, p) { for (const m of around(S, p.x, p.y, 14)) { push(S, m, p.x, p.y, MONSTERS[m.type].boss ? 14 : 32); m.stun = Math.max(m.stun, 1.2); } },
   soda(S, p) { for (const stat of ["speed", "rate"]) p.buffs[stat] = { mul: 1.6, left: 12 * p.stats.buffTime, food: "soda" }; },
   bubbleShield(S, p) { p.shield = Math.max(p.shield, 6); },
-  gullWhistle(S, p) { for (let i = 0; i < 10; i++) S.shots.push({ id: S.nextId++, kind: "gull", x: p.x + (roll(S) - .5) * 3, y: p.y + (roll(S) - .5) * 3, vx: 0, vy: 0, life: 6, seek: 7, dmg: (18 + S.night * 4) * p.stats.gadget, knock: 4, mine: true, turret: true, wait: i * .25, by: p.id }); },
+  gullWhistle(S, p) { for (let i = 0; i < 10; i++) S.shots.push({ id: S.nextId++, kind: "gull", x: p.x + (roll(S) - .5) * 3, y: p.y + (roll(S) - .5) * 3, vx: 0, vy: 0, life: 6, seek: 7, dmg: (18 + level(S) * 4) * p.stats.gadget, knock: 4, mine: true, turret: true, wait: i * .25, by: p.id }); },
   cookie(S, p) { p.lucky = 30; },
   pearlHome(S, p) { emit(S, "puff", { x: p.x, y: p.y }); p.x = p.y = CENTER; for (let i = 0; i < 80 && !standable(S, p.x, p.y); i++) { p.x = roll(S) * RULES.size; p.y = roll(S) * RULES.size; } },
-  firework(S, p) { const list = around(S, p.x, p.y, 12); if (!list.length) return fail(S, p, "No monsters nearby"); for (let i = 0; i < 6; i++) S.shots.push({ id: S.nextId++, kind: "rocket", x: p.x, y: p.y, vx: Math.cos(i) * 5, vy: Math.sin(i) * 5, life: 4, seek: 9, dmg: (40 + S.night * 8) * p.stats.gadget, knock: 6, splash: 1.2, mine: true, turret: true, wait: i * .15, by: p.id }); },
+  firework(S, p) { const list = around(S, p.x, p.y, 12); if (!list.length) return fail(S, p, "No monsters nearby"); for (let i = 0; i < 6; i++) S.shots.push({ id: S.nextId++, kind: "rocket", x: p.x, y: p.y, vx: Math.cos(i) * 5, vy: Math.sin(i) * 5, life: 4, seek: 9, dmg: (40 + level(S) * 8) * p.stats.gadget, knock: 6, splash: 1.2, mine: true, turret: true, wait: i * .15, by: p.id }); },
+  meteor: (S, p) => lob(S, p, "meteor"), seaMine: (S, p) => lob(S, p, "seaMine"),
+  hourglass(S) { for (const m of S.mobs) { m.stun = Math.max(m.stun, MONSTERS[m.type].boss ? 3 : 6); m.ice = m.stun; } S.shots = S.shots.filter((s) => s.mine); },
+  feast(S) { for (const q of alive(S)) { emit(S, "eat", { x: q.x, y: q.y, heal: Math.round(q.stats.max - q.hp) }); q.hp = q.stats.max; } },
+  ghostLantern(S, p) { for (let i = 0; i < 8; i++) S.shots.push({ id: S.nextId++, kind: "spook", x: p.x + Math.cos(i * .8) * 1.5, y: p.y + Math.sin(i * .8) * 1.5, vx: 0, vy: 0, life: 14, seek: 6, dmg: (26 + level(S) * 6) * p.stats.gadget, knock: 2, mine: true, turret: true, pierce: 5, hitIds: [], wait: i * .15, by: p.id }); },
+  goldenHook(S, p) { const list = around(S, p.x, p.y, 7).filter((m) => !m.hooked); if (!list.length) return fail(S, p, "No monsters nearby"); for (const m of list) { m.hooked = 1; dropOne(S, m); emit(S, "word", { x: m.x, y: m.y, text: "Yoink!", color: "#ffd24a" }); } },
   medusa(S) { for (const m of S.mobs) { m.stun = MONSTERS[m.type].boss ? 2 : 4; m.stone = m.stun; } },
 };
 function land(S, s) { // a thrown item hits the deck
-  const p = S.players[s.by] || S.players[0], power = p.stats.gadget, r = boomSize(S, p, 1.9), hit = around(S, s.x, s.y, r);
-  if (s.kind === "bomb") { emit(S, "boom", { x: s.x, y: s.y, radius: r }); for (const m of hit) hurtMob(S, m, (55 + S.night * 9) * power, s.x, s.y, 9, p); }
-  if (s.kind === "fireBottle") { emit(S, "boom", { x: s.x, y: s.y, radius: r, fire: 1 }); for (const m of hit) { m.burn = (9 + S.night * 2) * power; m.burnFor = 5; m.by = p.id; } }
+  const p = S.players[s.by] || S.players[0], power = p.stats.gadget, r = boomSize(S, p, { meteor: 4.2, seaMine: 3.4 }[s.kind] || 1.9), hit = around(S, s.x, s.y, r);
+  if (s.kind === "meteor") { emit(S, "boom", { x: s.x, y: s.y, radius: r, fire: 1 }); for (const m of hit) { hurtMob(S, m, (190 + level(S) * 26) * power, s.x, s.y, 14, p); m.burn = (12 + level(S) * 3) * power; m.burnFor = 5; m.by = p.id; } }
+  if (s.kind === "seaMine") { emit(S, "boom", { x: s.x, y: s.y, radius: r }); for (const m of hit) hurtMob(S, m, (95 + level(S) * 14) * power, s.x, s.y, 13, p); }
+  if (s.kind === "bolt") { emit(S, "strike", { x: s.x, y: s.y }); for (const m of around(S, s.x, s.y, 1.3)) hurtMob(S, m, s.dmg * 4, s.x, s.y, 6); for (const q of alive(S)) if (dist(q, s) < 1.15) hurtPlayer(S, q, s.dmg); for (const b of [...S.blocks.values()]) if (Math.hypot(b.x + .5 - s.x, b.y + .5 - s.y) < .8) hurtBlock(S, b, s.dmg * 2); return; }
+  if (s.kind === "bomb") { emit(S, "boom", { x: s.x, y: s.y, radius: r }); for (const m of hit) hurtMob(S, m, (55 + level(S) * 9) * power, s.x, s.y, 9, p); }
+  if (s.kind === "fireBottle") { emit(S, "boom", { x: s.x, y: s.y, radius: r, fire: 1 }); for (const m of hit) { m.burn = (9 + level(S) * 2) * power; m.burnFor = 5; m.by = p.id; } }
   if (s.kind === "iceBall") { emit(S, "freeze", { x: s.x, y: s.y, radius: r }); for (const m of hit) { m.stun = Math.max(m.stun, MONSTERS[m.type].boss ? 1 : 3); m.ice = m.stun; } }
   if (s.kind === "glueBomb") { emit(S, "splat", { x: s.x, y: s.y, radius: r }); for (const m of hit) m.slow = 6; }
 }
 
 /* ---------- Monsters ---------- */
 
-export function spawnMonster(S, type, variant, x, y) {
-  const t = MONSTERS[type], v = VARIANTS[variant], n = Math.max(0, S.night - 1), crowd = S.players.length > 1 ? 1.35 : 1;
-  const hp = Math.round(t.hp * v.hp * crowd * (t.boss ? 1 + Math.max(0, S.night - t.night) * .12 : 1 + .07 * n + .005 * n * n));
+export function spawnMonster(S, type, variant, x, y, lvl = level(S)) {
+  const t = MONSTERS[type], v = VARIANTS[variant], n = Math.max(0, lvl - 1), crowd = S.players.length > 1 ? 1.35 : 1;
+  const hp = Math.round(t.hp * v.hp * crowd * (t.boss ? 1 + Math.max(0, lvl - t.night) * .12 : 1 + .07 * n + .005 * n * n));
   const m = {
     id: S.nextId++, type, variant, x, y, z: 0, hp, max: hp, dmg: t.dmg * v.dmg * (1 + .03 * n), speed: t.speed * v.speed,
     size: t.size * v.size, name: `${v.name} ${t.name}`.trim(), vx: 0, vy: 0, stun: 0, cd: .4 + roll(S), act: 1 + roll(S) * 2,
@@ -342,50 +402,52 @@ export function spawnMonster(S, type, variant, x, y) {
 }
 // Each night has a handful of kinds: the newest ones, plus one old friend.
 export function nightKinds(night) {
-  const list = Object.entries(MONSTERS).filter(([, t]) => !t.boss && t.night <= night).sort((a, b) => b[1].night - a[1].night).map(([id]) => id);
+  const list = Object.entries(MONSTERS).filter(([, t]) => !t.boss && !t.sea && t.night <= night).sort((a, b) => b[1].night - a[1].night).map(([id]) => id);
   const old = list.slice(5);
   return [...list.slice(0, 5), ...(old.length ? [old[night * 7 % old.length]] : [])];
 }
 function spawnWave(S) {
-  const kinds = nightKinds(S.night).map((id, i) => [id, i < 2 ? 1.5 : 1]);
-  const variants = Object.entries(VARIANTS).filter(([, v]) => v.night <= S.night).map(([id, v]) => [id, v.odds]);
+  const kinds = (S.sea ? Sea.kinds(S) : nightKinds(S.night)).map((id, i) => [id, i < 2 ? 1.5 : 1]), at = S.sea ? Sea.waveAt(S) : { x: CENTER, y: CENTER, r: 11 };
+  const variants = Object.entries(VARIANTS).filter(([, v]) => v.night <= level(S)).map(([id, v]) => [id, v.odds]);
   const angle = roll(S, "spawn") * TAU, type = weighted(S, "spawn", kinds), variant = weighted(S, "spawn", variants);
-  for (let i = 0; i < (MONSTERS[type].swarm || 1); i++) spawnMonster(S, type, variant, CENTER + Math.cos(angle + i * .08) * 11, CENTER + Math.sin(angle + i * .08) * 11);
+  for (let i = 0; i < (MONSTERS[type].swarm || 1); i++) spawnMonster(S, type, variant, at.x + Math.cos(angle + i * .08) * at.r, at.y + Math.sin(angle + i * .08) * at.r);
 }
 function hurtMob(S, m, amount, fromX, fromY, power, p = null) {
   if (m.dead) return;
   if (p && m.hp - amount <= m.max * p.stats.finish && !MONSTERS[m.type].boss) amount = Math.max(amount, m.hp);
   if (m.stone > 0) amount *= 1.3;
+  if (m.home) m.mad = 6;
   m.hp -= amount; m.hit = .15;
   if (power) push(S, m, fromX, fromY, power);
   if (m.hp <= 0) killMob(S, m, p);
 }
 export const LOOT = { chance: .48, food: .1, seed: .035, own: .6 }; // most monsters drop one thing, or nothing
-function drop(S, m, id, n = 1) {
+export function drop(S, m, id, n = 1) {
   const a = roll(S) * TAU;
   S.loot.push({ id: S.nextId++, item: id, n, x: m.x, y: m.y, z: .4, vx: Math.cos(a) * 2, vy: Math.sin(a) * 2, vz: 3.5, life: 90 });
 }
 function dropOne(S, m) {
-  const t = MONSTERS[m.type], known = (id) => ITEMS[id].kind !== "mat" || ITEMS[id].night <= S.night, own = t.loot.filter(known);
+  const t = MONSTERS[m.type], night = level(S), known = (id) => !!S.sea || ITEMS[id].kind !== "mat" || ITEMS[id].night <= night, own = t.loot.filter(known);
   if (own.length && roll(S, "loot") < LOOT.own) return drop(S, m, pick(S, "loot", own));
   // Newer materials come a little less often than the ones you already know.
-  drop(S, m, weighted(S, "loot", Object.values(ITEMS).filter((it) => it.kind === "mat" && it.night <= S.night).map((it) => [it.id, it.odds * Math.min(1, .45 + (S.night - it.night) * .15)])));
+  drop(S, m, weighted(S, "loot", Object.values(ITEMS).filter((it) => it.kind === "mat" && it.night <= night).map((it) => [it.id, it.odds * Math.min(1, .45 + (night - it.night) * .15)])));
 }
 function killMob(S, m, p) {
   const t = MONSTERS[m.type], v = VARIANTS[m.variant];
-  m.dead = true; S.kills++;
-  emit(S, "kill", { x: m.x, y: m.y, color: v.tint || t.color, size: m.size, boss: t.boss ? m.name : "" });
+  m.dead = true; S.kills++; count(S, "kills"); count(S, `kill.${m.type}`); if (m.variant === "golden") count(S, "golden"); if (S.sea) Sea.killed(S, m);
+  if (t.boss) { count(S, "bosses"); for (const id of blueprintsFor("boss", m.type)) unlock(S, id); }
+  emit(S, "kill", { x: m.x, y: m.y, color: v.tint || t.color, size: m.size, boss: t.boss ? m.name : "", type: m.type });
   if (t.explode) explode(S, m.x, m.y, t.explode, m.dmg * .6, m);
   if (p) { p.kills++; if (p.stats.killHeal && !p.down) heal(p, p.stats.killHeal); if (p.stats.rage) p.rage = 3; }
   if (m.child) return;
-  const lead = p || S.players[0], luck = lead.stats.luck, twice = S.players.some((q) => q.lucky > 0) ? 2 : 1;
+  const lead = p || S.players[0], stands = [...S.blocks.values()], luck = lead.stats.luck + stands.reduce((n, b) => n + (defOf(b).fortune || 0), 0), twice = S.players.some((q) => q.lucky > 0) || S.sea?.night === "green" && !S.day ? 2 : 1;
   for (let i = 0; i < v.loot * twice; i++) if (t.boss || v.loot > 1 || roll(S, "loot") < LOOT.chance * (t.swarm ? .5 : 1)) dropOne(S, m);
   if (roll(S, "loot") < luck) dropOne(S, m);
   if (t.boss) for (let i = 0; i < 7 + lead.stats.bossLoot; i++) dropOne(S, m);
   if (roll(S, "loot") < LOOT.food) drop(S, m, roll(S, "loot") < .7 ? "fish" : "coconut");
-  if (S.night > 1 && roll(S, "loot") < LOOT.seed * lead.stats.seeds) drop(S, m, `${pick(S, "loot", Object.keys(CROPS).filter((c) => CROPS[c].night <= S.night))}Seed`);
+  if (level(S) > 1 && roll(S, "loot") < LOOT.seed * lead.stats.seeds) drop(S, m, `${pick(S, "loot", Object.keys(CROPS).filter((c) => CROPS[c].night <= level(S)))}Seed`);
   if (t.split && m.variant !== "small") for (const side of [-1, 1]) { const child = spawnMonster(S, m.type, "small", m.x + side * .3, m.y); child.child = true; child.vx = side * 3; }
-  S.xp += Math.ceil(t.xp * v.hp) * Math.max(...S.players.map((q) => q.stats.xp));
+  S.xp += Math.ceil(t.xp * v.hp) * Math.max(...S.players.map((q) => q.stats.xp)) * (1 + Math.min(.6, stands.reduce((n, b) => n + (defOf(b).wisdom || 0), 0)));
 }
 function explode(S, x, y, radius, dmg, source) {
   emit(S, "boom", { x, y, radius });
@@ -404,7 +466,7 @@ function hurtPlayer(S, p, amount, from) {
   if (p.bubbles > 0) { p.bubbles--; p.hurt = .6; return emit(S, "word", { x: p.x, y: p.y, text: "Pop!", color: "#8fdcff" }); }
   if (roll(S) < p.stats.dodge) { p.hurt = .3; return emit(S, "word", { x: p.x, y: p.y, text: "Dodge", color: "#bfe9ff" }); }
   p.hp -= amount * p.stats.armor * (1 - guardOf(S, p)) * buff(p, "armor");
-  p.hurt = .55; p.safe = 0; if (p.stats.slippery) p.slip = 1.5;
+  p.hurt = .55; p.safe = 0; S.hurtTonight = 1; p.fish = 0; if (p.stats.slippery) p.slip = 1.5;
   emit(S, "hurt", { who: p.id, x: p.x, y: p.y });
   if (p.stats.bouncy) for (const m of around(S, p.x, p.y, 1.8)) push(S, m, p.x, p.y, p.stats.bouncy);
   if (from) {
@@ -416,20 +478,21 @@ function hurtPlayer(S, p, amount, from) {
 }
 function checkDead(S, p) {
   if (p.hp > 0 || p.down) return;
-  if (p.stats.revive > p.revived) { p.revived++; p.hp = p.stats.max / 2; p.hurt = 2; return emit(S, "revive", { x: p.x, y: p.y }); }
-  p.hp = 0; p.down = true; p.swing = 0;
+  if (p.stats.revive > p.revived) { p.revived++; p.hp = p.stats.max / 2; p.hurt = 2; count(S, "revived"); return emit(S, "revive", { x: p.x, y: p.y }); }
+  p.hp = 0; p.down = true; p.swing = 0; p.steer = false; p.fallen = 0; count(S, "downs");
   if (alive(S).length) emit(S, "down", { who: p.id, x: p.x, y: p.y }); // a friend is still standing: you return in the morning
   else { S.over = true; emit(S, "over"); }
 }
 function hurtBlock(S, b, amount) {
+  if (defOf(b).safe) return;
   b.hp -= amount; b.shake = .2;
   emit(S, "chip", { x: b.x + .5, y: b.y + .5, block: b.type });
   if (b.hp > 0 || !S.blocks.delete(key(b.x, b.y))) return;
-  emit(S, "break", { x: b.x + .5, y: b.y + .5, block: b.type });
+  count(S, "broken"); emit(S, "break", { x: b.x + .5, y: b.y + .5, block: b.type });
   if (b.type === "barrel") {
     const p = S.players[b.by] || S.players[0], r = boomSize(S, p, 2.4);
     emit(S, "boom", { x: b.x + .5, y: b.y + .5, radius: r });
-    for (const m of around(S, b.x + .5, b.y + .5, r)) hurtMob(S, m, (defOf(b).dmg + S.night * 8) * levelBonus(b.lvl) * p.stats.trap, b.x + .5, b.y + .5, 10, p);
+    for (const m of around(S, b.x + .5, b.y + .5, r)) hurtMob(S, m, (defOf(b).dmg + level(S) * 8) * levelBonus(b.lvl) * p.stats.trap, b.x + .5, b.y + .5, 10, p);
   }
 }
 
@@ -438,7 +501,7 @@ function hurtBlock(S, b, amount) {
 // Off the raft is fine: then you swim. Walls and the open sea far away stop you.
 function standable(S, x, y) {
   const r = .26;
-  if (!S.floor.has(key(x, y)) && Math.hypot(x - CENTER, y - CENTER) > RULES.swimRange) return false;
+  if (S.sea ? !Sea.canStand(S, x, y) : !S.floor.has(key(x, y)) && Math.hypot(x - CENTER, y - CENTER) > RULES.swimRange) return false;
   return [[-r, -r], [r, -r], [-r, r], [r, r]].every(([a, c]) => {
     const b = blockAt(S, x + a, y + c), def = b && defOf(b);
     return !(def && def.solid && !def.door);
@@ -453,10 +516,13 @@ export const weaponDamage = (S, p) => p.wear.weapon ? weaponOf(p).dmg * gearBonu
 
 function strike(S, p, m, base, knock) {
   const s = p.stats, crit = roll(S) < s.crit, boss = MONSTERS[m.type].boss;
-  const dmg = base * (crit ? s.critDmg : 1) * (boss ? s.boss : 1) * (nearLight(S, m) ? 1.2 : 1) * (m.hp >= m.max ? 1 + s.firstHit : 1) * (p.hp < 30 ? 1 + s.lastStand : 1) * (p.hp > s.max * .9 ? 1 + s.fresh : 1);
+  const dmg = base * (crit ? s.critDmg : 1) * (boss ? s.boss : 1) * (nearLight(S, m) ? 1.2 : 1) * (m.hp >= m.max ? 1 + s.firstHit : 1) * (p.hp < 30 ? 1 + s.lastStand : 1) * (p.hp > s.max * .9 ? 1 + s.fresh : 1) * (1 + Math.min(.2, [...S.blocks.values()].reduce((n, b) => n + (defOf(b).pride || 0), 0)));
   emit(S, "hit", { x: m.x, y: m.y, z: m.z + m.size * .6, dmg, crit });
-  if (s.frost || weaponOf(p).chills) m.slow = 2;
-  if (s.burn) { m.burn = dmg * s.burn / 2; m.burnFor = 2; m.by = p.id; }
+  const w = weaponOf(p), burn = s.burn + (w.burns || 0); if (crit) count(S, "crits");
+  if (s.frost || w.chills) m.slow = 2;
+  if (w.leech && !p.down) heal(p, w.leech);
+  if (w.stuns) m.stun = Math.max(m.stun, boss ? w.stuns / 4 : w.stuns);
+  if (burn) { m.burn = dmg * burn / 2; m.burnFor = 2; m.by = p.id; }
   if (s.splash) for (const o of around(S, m.x, m.y, 1.2)) if (o !== m) hurtMob(S, o, dmg * s.splash, m.x, m.y, 2, p);
   if (++p.hits % 6 === 0 && s.shock) zap(S, p, m, dmg * .6 * s.shock);
   if (weaponOf(p).shocks) zap(S, p, m, dmg * .4);
@@ -464,34 +530,40 @@ function strike(S, p, m, base, knock) {
 }
 function zap(S, p, m, dmg) { for (const o of around(S, m.x, m.y, 3).filter((q) => q !== m).slice(0, 3)) { emit(S, "zap", { x: m.x, y: m.y, tx: o.x, ty: o.y }); hurtMob(S, o, dmg, m.x, m.y, 1, p); } }
 function nearLight(S, m) {
-  for (const b of S.blocks.values()) if (b.type === "lantern" && Math.hypot(b.x + .5 - m.x, b.y + .5 - m.y) < 2 + b.lvl * .5) return true;
+  for (const b of S.blocks.values()) if ((b.type === "lantern" || defOf(b).bright) && Math.hypot(b.x + .5 - m.x, b.y + .5 - m.y) < (defOf(b).bright || 2) + b.lvl * .5) return true;
   return false;
 }
 // Also used by the other player's computer, to swing without waiting. Returns the monsters in reach.
-export function swing(S, p) {
+// aim: where the mouse points. Without a mouse you hit the nearest one by yourself.
+export function swing(S, p, aim) {
   const w = weaponOf(p), s = p.stats, reach = w.ranged ? w.reach : w.reach * s.reach;
   p.cd = (p.swim ? .6 : .4) / (w.rate * s.rate * buff(p, "rate") * (w.ranged ? s.bowRate : 1) * (p.rage > 0 ? 1 + s.rage : 1));
   p.swing = .18; p.hand *= -1;
   emit(S, "swing", { who: p.id, kind: w.kind });
   const list = S.mobs.filter((m) => !m.dead && dist(m, p) < reach + m.size * .4).sort((a, b) => dist(a, p) - dist(b, p));
-  if (list.length) { const d = dist(list[0], p) || 1; p.fx = (list[0].x - p.x) / d; p.fy = (list[0].y - p.y) / d; } // aims at the nearest one by itself
+  if (aim) {
+    const l = Math.hypot(aim.x, aim.y) || 1, best = list.find((m) => ((m.x - p.x) * aim.x + (m.y - p.y) * aim.y) / l / (dist(m, p) || 1) > .8);
+    if (best) { list.splice(list.indexOf(best), 1); list.unshift(best); } else { p.fx = aim.x / l; p.fy = aim.y / l; return list; }
+  }
+  if (list.length) { const d = dist(list[0], p) || 1; p.fx = (list[0].x - p.x) / d; p.fy = (list[0].y - p.y) / d; }
   return list;
 }
-function attack(S, p) {
-  if (p.cd > 0) return;
-  const w = weaponOf(p), s = p.stats, list = swing(S, p);
+function attack(S, p, aim) {
+  if (p.cd > 0 || p.steer) return;
+  const w = weaponOf(p), s = p.stats, list = swing(S, p, aim);
+  if (S.sea && !list.some((m) => !m.home || m.mad > 0) && Sea.chop(S, p, w)) return;
   const dmg = weaponDamage(S, p) * s.dmg * buff(p, "dmg"), knock = w.knock * s.knock, times = roll(S) < s.double ? 2 : 1;
   if (w.ranged) {
     const aim = Math.atan2(p.fy, p.fx), n = (w.pellets || 1) + s.arrows - 1;
     for (let i = 0; i < n * times; i++) {
       const a = aim + (i % n - (n - 1) / 2) * .16;
-      S.shots.push({ id: S.nextId++, kind: w.ranged, x: p.x, y: p.y, vx: Math.cos(a) * 13, vy: Math.sin(a) * 13, dmg: dmg * s.bow, knock, life: w.reach / 11, mine: true, by: p.id, pierce: s.pierce, splash: w.splash || 0, hitIds: [] });
+      S.shots.push({ id: S.nextId++, kind: w.ranged, x: p.x, y: p.y, vx: Math.cos(a) * 13, vy: Math.sin(a) * 13, dmg: dmg * s.bow, knock, life: w.reach / 11, mine: true, by: p.id, pierce: s.pierce + (w.pierces || 0), splash: w.splash || 0, hitIds: [] });
     }
     return;
   }
   // A well-timed swing knocks arrows and ink out of the air.
   for (const o of S.shots) if (!o.mine && o.life > 0 && dist(o, p) < 1.25) {
-    emit(S, "parry", { x: o.x, y: o.y });
+    emit(S, "parry", { x: o.x, y: o.y }); count(S, "parries");
     if (w.returns) Object.assign(o, { mine: true, by: p.id, vx: -o.vx * 2, vy: -o.vy * 2, dmg: dmg, knock: 5, life: 1.5 }); else o.life = 0;
   }
   for (const m of list) {
@@ -502,6 +574,7 @@ function attack(S, p) {
 // Walking is also used by the other player's computer, to show their own steps without waiting.
 export function movePlayer(S, p, input, dt) {
   let { x, y } = input;
+  if (p.steer) { p.walk = 0; return; }
   const len = Math.hypot(x, y), s = p.stats;
   if (len > .1) {
     if (len > 1) { x /= len; y /= len; }
@@ -510,29 +583,33 @@ export function movePlayer(S, p, input, dt) {
     p.walk += dt * (p.swim ? 6 : 11) * l;
     walkPlayer(S, p, x * speed * dt, y * speed * dt);
   } else p.walk = 0;
-  p.swim = !S.floor.has(key(p.x, p.y));
+  p.swim = inWater(S, p);
 }
+const inWater = (S, p) => !S.floor.has(key(p.x, p.y)) && !(S.sea && Sea.dry(S, p.x, p.y));
+export const breathOf = (S, p) => p.stats.breath + (S.sea?.parts.diving ? 27 : 0);
 function updatePlayer(S, p, input, dt) {
   for (const k of ["cd", "swing", "hurt", "hidden", "shield", "lucky", "rage", "slip"]) p[k] -= dt;
-  if (p.down || p.away) return;
-  p.safe += dt;
+  if (p.away) return;
+  if (p.down) { if (S.sea && S.day && (p.fallen += dt) > 12) wakeUp(S, p); return; }
+  p.safe += dt; if (p.stats.regen) heal(p, p.stats.regen * dt);
   for (const k in p.buffs) if ((p.buffs[k].left -= dt) <= 0) delete p.buffs[k];
   if (p.safe > p.stats.safeTime && p.hp < p.stats.safeHp) p.hp = Math.min(p.stats.safeHp, p.hp + 4 * dt);
   const wet = p.swim;
   if (input.at) { // walked on their own computer already
     const a = input.at;
     if (standable(S, a.x, a.y)) { p.x = a.x; p.y = a.y; }
-    Object.assign(p, { fx: a.fx, fy: a.fy, walk: a.walk, swim: !S.floor.has(key(p.x, p.y)) });
+    Object.assign(p, { fx: a.fx, fy: a.fy, walk: a.walk, swim: inWater(S, p) });
   } else movePlayer(S, p, input, dt);
   if (p.swim && p.walk && (p.stroke -= dt) <= 0) { p.stroke = .5; emit(S, "stroke", { x: p.x, y: p.y, fx: p.fx, fy: p.fy }); }
   if (wet !== p.swim) { p.stroke = .3; emit(S, p.swim ? "splash" : "climb", { x: p.x, y: p.y }); }
-  if (!p.swim) { p.breath = Math.min(p.stats.breath, p.breath + dt); p.gasp = p.gasps = 0; }
+  if (!p.swim) { p.breath = Math.min(breathOf(S, p), p.breath + dt * (S.sea?.parts.diving ? 6 : 1)); p.gasp = p.gasps = 0; }
   else if ((p.breath = Math.max(0, p.breath - dt)) === 0 && (p.gasp -= dt) <= 0) { // too long in the water
     p.gasp = .8; p.hp -= 4 * ++p.gasps; p.safe = 0;
     emit(S, "gasp", { who: p.id, x: p.x, y: p.y });
     checkDead(S, p);
   }
-  if (input.attack && !p.down) attack(S, p);
+  if (p.fish > 0) { if (p.walk || input.attack && p.fish < 1.2) p.fish = 0; else if ((p.fish -= dt) <= 0) reelIn(S, p); }
+  if (input.attack && !p.down) attack(S, p, input.aim);
 }
 // The block you are looking at.
 export function facing(S, p) {
@@ -544,7 +621,7 @@ export function facing(S, p) {
 
 function moveMob(S, m, dx, dy, attacking) {
   const t = MONSTERS[m.type];
-  const wallAt = (x, y) => { if (t.fly || S.day) return null; const b = blockAt(S, x, y); return b && defOf(b).solid ? b : null; };
+  const wallAt = (x, y) => { if (t.fly || S.day && !S.sea) return null; const b = blockAt(S, x, y); return b && defOf(b).solid ? b : null; };
   const wall = wallAt(m.x + dx, m.y + dy);
   if (!wall) { m.x += dx; m.y += dy; return; }
   if (!wallAt(m.x + dx, m.y)) m.x += dx;
@@ -552,7 +629,7 @@ function moveMob(S, m, dx, dy, attacking) {
   if (attacking) biteBlock(S, m, wall);
 }
 function biteBlock(S, m, b) {
-  if (m.cd > 0) return;
+  if (m.cd > 0 || defOf(b).safe) return;
   m.cd = 1; m.bite = .25;
   hurtBlock(S, b, m.dmg * (MONSTERS[m.type].smash || 1));
   const sharp = Math.max(...S.players.map((p) => p.stats.wallThorns));
@@ -560,11 +637,12 @@ function biteBlock(S, m, b) {
 }
 function stepOn(S, m, b) { // traps under a monster's feet
   const def = defOf(b), p = S.players[b.by] || S.players[0], s = p.stats, power = levelBonus(b.lvl) * s.trap, boss = MONSTERS[m.type].boss;
-  if (b.type === "spikes" && m.spike <= 0) { m.spike = .7; hurtMob(S, m, def.dmg * power * (1 + S.night * .06), m.x, m.y, 0, p); hurtBlock(S, b, 2); }
+  if (b.type === "spikes" && m.spike <= 0) { m.spike = .7; hurtMob(S, m, def.dmg * power * (1 + level(S) * .06), m.x, m.y, 0, p); hurtBlock(S, b, 2); }
   if (!def.trap || b.cd > 0) return;
   b.cd = def.trap / s.trapRate; b.fire = .3;
   if (b.type === "banana") { m.stun = boss ? .5 : 1.3; push(S, m, m.x - Math.sin(m.angle), m.y - Math.cos(m.angle), -13); m.slip = 1.2; emit(S, "slip", { x: m.x, y: m.y }); hurtBlock(S, b, 8 / b.lvl); }
-  if (b.type === "mousetrap") { emit(S, "snap", { x: b.x + .5, y: b.y + .5 }); emit(S, "hit", { x: m.x, y: m.y, z: .6, dmg: (def.dmg + S.night * 6) * power, crit: true }); m.stun = .6; hurtMob(S, m, (def.dmg + S.night * 6) * power, m.x, m.y, 0, p); }
+  if (def.freezes) { emit(S, "freeze", { x: b.x + .5, y: b.y + .5, radius: .8 }); m.stun = m.ice = def.freezes * (boss ? .4 : 1) * levelBonus(b.lvl) ** .5; hurtMob(S, m, (def.dmg + level(S) * 4) * power, m.x, m.y, 0, p); hurtBlock(S, b, 5 / b.lvl); }
+  if (b.type === "mousetrap") { emit(S, "snap", { x: b.x + .5, y: b.y + .5 }); emit(S, "hit", { x: m.x, y: m.y, z: .6, dmg: (def.dmg + level(S) * 6) * power, crit: true }); m.stun = .6; hurtMob(S, m, (def.dmg + level(S) * 6) * power, m.x, m.y, 0, p); }
 }
 function updateMob(S, m, dt) {
   const t = MONSTERS[m.type];
@@ -574,19 +652,19 @@ function updateMob(S, m, dt) {
   if (m.burnFor > 0) { m.burnFor -= dt; hurtMob(S, m, m.burn * dt, m.x, m.y, 0, S.players[m.by]); if (m.dead) return; }
   if (Math.abs(m.vx) + Math.abs(m.vy) > .05) moveMob(S, m, m.vx * dt, m.vy * dt, false);
   const drag = Math.exp(-7 * dt); m.vx *= drag; m.vy *= drag;
-  if (S.day) { // sunlight: back into the sea
+  if (S.day && !m.home) { // sunlight: back into the sea
     const dx = m.x - CENTER, dy = m.y - CENTER, d = Math.hypot(dx, dy) || 1;
     m.x += dx / d * 5 * dt; m.y += dy / d * 5 * dt; m.angle = Math.atan2(dx, dy);
     if (d > 13) m.dead = true;
     return;
   }
-  if (m.stun > 0) return;
+  if (m.stun > 0 || m.home && Sea.idle(S, m, dt)) return;
 
   const seen = alive(S).filter((p) => p.hidden <= 0).sort((a, b) => dist(a, m) - dist(b, m))[0];
   let aim = seen || { x: CENTER + Math.sin(m.id) * 5, y: CENTER + Math.cos(m.id) * 5 }, decoy = null, slow = m.slow > 0 ? .55 : 1, nearest = 4;
   if (seen?.stats.aura && dist(seen, m) < 2.5) slow *= 1 - seen.stats.aura;
   if (!t.fly) {
-    for (const b of S.blocks.values()) if (b.type === "scarecrow") { const at = { x: b.x + .5, y: b.y + .5 }, d = dist(m, at); if (d < nearest) { aim = at; decoy = b; nearest = d; } }
+    for (const b of S.blocks.values()) if (b.type === "scarecrow" || defOf(b).lure) { const at = { x: b.x + .5, y: b.y + .5 }, d = dist(m, at); if (d < nearest) { aim = at; decoy = b; nearest = d; } }
     const under = blockAt(S, m.x, m.y);
     if (under && m.z < .3) { if (under.type === "slimePuddle") slow *= .5 / levelBonus(under.lvl) ** .4; else stepOn(S, m, under); if (m.dead || m.stun > 0) return; }
   }
@@ -623,11 +701,17 @@ function updateBlock(S, b, dt) {
     b.cd = 1;
     for (const o of S.blocks.values()) if (o !== b && o.hp < o.max && Math.hypot(o.x - b.x, o.y - b.y) < 1.9 + b.lvl * .3) { o.hp = Math.min(o.max, o.hp + 6 * levelBonus(b.lvl) + o.max * .006); emit(S, "mend", { x: o.x + .5, y: o.y + .5 }); }
   }
-  if (!def.turret || S.day || b.cd > 0) return;
+  if (def.fixes && b.cd <= 0) { // the one that needs it most
+    b.cd = 1; const o = [...S.blocks.values()].filter((q) => q.hp < q.max && q.max).sort((a, c) => a.hp / a.max - c.hp / c.max)[0];
+    if (o) { o.hp = Math.min(o.max, o.hp + def.fixes * levelBonus(b.lvl) + o.max * .015); b.goal = [o.x + .5, o.y + .5]; emit(S, "mend", { x: o.x + .5, y: o.y + .5 }); }
+  }
+  if (def.selfFix && b.hp < b.max) b.hp = Math.min(b.max, b.hp + b.max * def.selfFix * dt);
+  if (def.heals) for (const q of alive(S)) if (dist(q, at) < 2.2) heal(q, def.heals * levelBonus(b.lvl) * dt);
+  if (!def.turret || S.day && !S.sea || b.cd > 0) return;
   const p = S.players[b.by] || S.players[0], s = p.stats, range = def.range * s.turretRange;
-  const list = S.mobs.filter((m) => !m.dead && m.bubble <= 0 && dist(m, at) < range + m.size * .35).sort((a, c) => dist(a, at) - dist(c, at));
+  const list = S.mobs.filter((m) => !m.dead && m.bubble <= 0 && (!m.home || m.mad > 0) && dist(m, at) < range + m.size * .35).sort((a, c) => dist(a, at) - dist(c, at));
   if (!list.length) return;
-  const power = levelBonus(b.lvl) * s.turret * (1 + S.night * .06), first = list[0], d = dist(first, at) || 1;
+  const power = levelBonus(b.lvl) * s.turret * (1 + level(S) * .06), first = list[0], d = dist(first, at) || 1;
   b.cd = def.rate / s.turretRate; b.fire = .3; b.angle = Math.atan2(first.x - at.x, first.y - at.y);
   if (def.shot) S.shots.push({ id: S.nextId++, kind: def.shot, x: at.x, y: at.y, vx: (first.x - at.x) / d * (def.splash ? 8 : 12), vy: (first.y - at.y) / d * (def.splash ? 8 : 12), dmg: def.dmg * power, knock: 3, life: .9, mine: true, turret: true, splash: def.splash || 0, by: p.id });
   else for (const m of def.around ? list : list.slice(0, def.chain || 1)) {
@@ -643,7 +727,7 @@ function updateShots(S, dt) {
   for (const s of S.shots) {
     if (s.wait > 0) { s.wait -= dt; continue; }
     if (s.seek) { // gulls and fireworks look for a monster themselves
-      const m = S.mobs.filter((o) => !o.dead).sort((a, b) => dist(a, s) - dist(b, s))[0];
+      const m = S.mobs.filter((o) => !o.dead && !s.hitIds?.includes(o.id) && dist(o, s) < 16).sort((a, b) => dist(a, s) - dist(b, s))[0];
       if (m) { const d = dist(m, s) || 1; s.vx += ((m.x - s.x) / d * s.seek - s.vx) * 5 * dt; s.vy += ((m.y - s.y) / d * s.seek - s.vy) * 5 * dt; }
     }
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
@@ -668,12 +752,12 @@ function updateLoot(S, dt) {
     l.life -= dt;
     l.vz -= 12 * dt; l.z = Math.max(0, l.z + l.vz * dt);
     l.x += l.vx * dt; l.y += l.vy * dt; l.vx *= drag; l.vy *= drag;
-    if (!S.floor.has(key(l.x, l.y))) { l.x += (CENTER - l.x) * dt * 1.2; l.y += (CENTER - l.y) * dt * 1.2; }
+    if (!S.sea && !S.floor.has(key(l.x, l.y))) { l.x += (CENTER - l.x) * dt * 1.2; l.y += (CENTER - l.y) * dt * 1.2; }
     const p = team.sort((a, b) => dist(a, l) - dist(b, l))[0];
     if (!p) continue;
     const d = dist(l, p), pulled = d < p.stats.magnet || magnets.some((b) => Math.hypot(b.x + .5 - l.x, b.y + .5 - l.y) < 4 + b.lvl);
     if (pulled) { const k = Math.min(1, (d < p.stats.magnet ? 9 : 4) * dt); l.x += (p.x - l.x) * k; l.y += (p.y - l.y) * k; }
-    if (d < .45) { l.life = 0; const fresh = !S.seen.has(l.item); give(S, l.item, l.n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: l.item, n: l.n, fresh }); }
+    if (d < .45 || S.sea && Sea.netted(S, l)) { l.life = 0; const fresh = !S.seen.has(l.item); give(S, l.item, l.n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: l.item, n: l.n, fresh }); }
   }
 }
 function separate(S) {
@@ -689,24 +773,32 @@ function separate(S) {
 }
 
 function startNight(S) {
-  S.day = false; S.night++; S.left = S.long = nightLength(S.night); S.spawn = 1.2;
-  const bosses = Object.keys(MONSTERS).filter((id) => MONSTERS[id].boss);
-  S.boss = S.night % 5 === 0 ? bosses[(S.night / 5 - 1) % bosses.length] : null;
-  for (const p of S.players) { p.ready = false; p.bubbles = p.stats.bubble; if (BLOCKS[held(p)]) backToWeapon(p); }
+  S.day = false; S.night++; S.left = S.long = S.sea ? Math.min(90, 32 + 4 * S.night) : nightLength(S.night); S.spawn = 1.2; S.hurtTonight = 0;
+  const bosses = Object.keys(MONSTERS).filter((id) => MONSTERS[id].boss && !MONSTERS[id].sea);
+  S.boss = !S.sea && S.night % 5 === 0 ? bosses[(S.night / 5 - 1) % bosses.length] : null;
+  for (const p of S.players) { p.ready = false; p.bubbles = p.stats.bubble; p.steer = false; if (BLOCKS[held(p)]) backToWeapon(p); }
+  if (S.sea) Sea.dusk(S);
   emit(S, "night", { boss: S.boss ? MONSTERS[S.boss].name : "" });
 }
+function wakeUp(S, p) { // back on the raft
+  p.down = false; p.hp = p.stats.max / 2; p.hurt = 1.5; p.x = p.y = CENTER;
+  for (let i = 0; i < 80 && !(standable(S, p.x, p.y) && S.floor.has(key(p.x, p.y))); i++) { p.x = roll(S) * RULES.size; p.y = roll(S) * RULES.size; }
+  emit(S, "revive", { x: p.x, y: p.y });
+}
 function startDay(S) {
-  S.day = true; S.left = S.long = dayLength(S.night); S.shots = [];
+  S.day = true; S.left = S.long = (S.sea ? Sea.DAY : dayLength(S.night)) + Math.min(30, [...S.blocks.values()].reduce((n, b) => n + (defOf(b).slows || 0), 0)); S.shots = [];
+  count(S, "nights"); if (!S.hurtTonight) count(S, "cleanNights"); if (![...S.blocks.values()].some((b) => defOf(b).wall)) count(S, "wallless");
   const all = S.players, most = (stat) => Math.max(...all.map((p) => p.stats[stat])), bonus = most("harvest"), fix = most("morningFix"), wood = most("driftwood");
-  for (const p of all) if (p.down && !p.away) { p.down = false; p.hp = p.stats.max / 2; p.hurt = 1.5; p.x = p.y = CENTER; for (let i = 0; i < 80 && !standable(S, p.x, p.y); i++) { p.x = roll(S) * RULES.size; p.y = roll(S) * RULES.size; } emit(S, "revive", { x: p.x, y: p.y }); }
+  for (const p of all) if (p.down && !p.away) wakeUp(S, p);
   for (const b of S.blocks.values()) {
     const def = defOf(b);
     if (b.crop && b.crop.days > 0 && --b.crop.days === 0) emit(S, "ripe", { x: b.x + .5, y: b.y + .5 });
     if (def.gives) S.loot.push({ id: S.nextId++, item: def.gives, n: 1 + bonus + Math.floor((b.lvl - 1) / 2), x: b.x + .5, y: b.y + .5, z: .8, vx: 0, vy: 1.8, vz: 2, life: 90 });
-    if (b.type === "hammock") for (const p of alive(S)) heal(p, 30 * levelBonus(b.lvl));
+    if (b.type === "hammock" || def.rest) for (const p of alive(S)) heal(p, (def.rest || 30) * levelBonus(b.lvl));
     if (fix) b.hp = Math.min(b.max, b.hp + b.max * fix);
   }
   if (wood) give(S, "wood", wood);
+  if (S.sea) Sea.dawn(S); else for (const id of blueprintsFor("night", S.night)) unlock(S, id);
   emit(S, "day");
 }
 function offerUpgrade(S, p) {
@@ -726,32 +818,45 @@ const GOAL_DONE = {
 export function step(S, inputs, dt) {
   if (S.over || S.players.some((p) => p.choices && !p.away)) return;
   const list = Array.isArray(inputs) ? inputs : [inputs];
-  S.time += dt; S.left -= dt;
+  S.time += dt; if (!S.sea?.fight) S.left -= dt; // the sun waits while you fight a boss
   S.players.forEach((p, i) => updatePlayer(S, p, list[i] || { x: 0, y: 0, attack: false }, dt));
   for (const b of [...S.blocks.values()]) updateBlock(S, b, dt);
   for (const m of [...S.mobs]) if (!m.dead) updateMob(S, m, dt);
+  if (S.sea) Sea.step(S, list, dt);
   separate(S); updateShots(S, dt); updateLoot(S, dt);
   S.mobs = S.mobs.filter((m) => !m.dead); S.shots = S.shots.filter((s) => s.life > 0); S.loot = S.loot.filter((l) => l.life > 0);
   if (!S.day) {
     if (S.boss && S.left < S.long - 6) { spawnMonster(S, S.boss, "normal", CENTER, -7); S.boss = null; }
     if (S.left > 4 && (S.spawn -= dt) <= 0) {
-      S.spawn = Math.max(.6, 2.9 - S.night * .11) / (S.players.filter((p) => !p.away).length > 1 ? 1.5 : 1);
-      if (S.mobs.length < RULES.maxMonsters) spawnWave(S);
+      S.spawn = (S.sea ? Sea.pace(S) : Math.max(.6, 2.9 - S.night * .11)) / (S.players.filter((p) => !p.away).length > 1 ? 1.5 : 1);
+      if (S.mobs.length < (S.sea ? 24 * Math.max(1, S.players.length * .7) : RULES.maxMonsters)) spawnWave(S);
     }
   }
   const here = S.players.filter((p) => !p.away);
-  if (!S.over && (S.left <= 0 || S.day && here.length && here.every((p) => p.ready))) S.day ? startNight(S) : startDay(S);
+  if (!S.over && (S.left <= 0 || S.day && !S.sea?.fight && here.length && here.every((p) => p.ready))) S.day ? startNight(S) : startDay(S);
   if (S.xp >= xpNeed(S) && !S.over) { S.xp -= xpNeed(S); S.lvl++; for (const p of S.players) { p.owed++; offerUpgrade(S, p); } }
-  while (S.goal < GOALS.length && GOAL_DONE[GOALS[S.goal][0]](S)) { S.goal++; emit(S, "goal"); }
+  while (!S.sea && S.goal < GOALS.length && GOAL_DONE[GOALS[S.goal][0]](S)) { S.goal++; emit(S, "goal"); }
 }
 // Someone left or came back.
-export function setAway(S, id, away) { const p = S.players[id]; if (!p) return; p.away = away; if (away) p.choices = null; if (!alive(S).length && !S.over && !here(S).some((q) => !q.down)) { S.over = true; emit(S, "over"); } }
-const here = (S) => S.players.filter((p) => !p.away);
+export function setAway(S, id, away) { const p = S.players[id]; if (!p) return; p.away = away; p.steer = false; if (away) p.choices = null; if (!alive(S).length && !S.over && !present(S).some((q) => !q.down)) { S.over = true; emit(S, "over"); } }
+const present = (S) => S.players.filter((p) => !p.away);
 
 /* ---------- Sending the whole game to another computer ---------- */
-export function pack(S) { return JSON.stringify({ ...S, seen: [...S.seen], floor: [...S.floor.keys()], blocks: [...S.blocks.values()], events: [] }); }
+export function pack(S) { return JSON.stringify({ ...S, chart: S.chart && Sea.packChart(S.chart), seen: [...S.seen], floor: [...S.floor.keys()], blocks: [...S.blocks.values()], events: [] }); }
 export function unpack(text) {
   const S = JSON.parse(text);
+  if (S.chart) S.chart = Sea.unpackChart(S.chart);
   S.seen = new Set(S.seen); S.floor = new Map(S.floor.map((k) => [k, 1])); S.blocks = new Map(S.blocks.map((b) => [key(b.x, b.y), b])); S.events = [];
   return S;
+}
+
+/* ---------- What the E key would do right now ---------- */
+// One thing at a time, in this order: let go of the wheel, people and things, the wheel, the block in front of you.
+export function focus(S, p) {
+  if (p.down || S.over) return null;
+  const sea = S.sea && Sea.focus(S, p); if (sea) return sea;
+  const b = facing(S, p); if (!b) return null;
+  const at = { b, x: b.x + .5, y: b.y + .5, h: 1.75 }, def = defOf(b);
+  if (b.crop && !b.crop.days) return { kind: "harvest", text: "Harvest", ...at };
+  return { kind: "open", text: def.station ? "Open" : b.type === "planter" && !b.crop ? "Plant" : b.hp < b.max * .98 ? "Repair or upgrade" : "Look", ...at };
 }

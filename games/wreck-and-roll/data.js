@@ -39,6 +39,10 @@ item("iron", "Iron", "mat", "#9da2a8", "ingot", { night: 5, odds: 8 });
 item("gold", "Gold", "mat", "#e9b52f", "ingot", { night: 8, odds: 7 });
 item("crystal", "Crystal", "mat", "#b06be8", "gem", { night: 11, odds: 7 });
 item("star", "Star Metal", "mat", "#8fb4ff", "ingot", { night: 14, odds: 7 });
+// Only found in the Campaign, each in its own part of the sea.
+const found = (id, name, color, shape, where) => item(id, name, "mat", color, shape, { night: 999, odds: 0, where });
+found("pearl", "Fog Pearl", "#dfe8f0", "gem", "Misty waters"); found("gearwheel", "Gear Wheel", "#b0793f", "ingot", "The Rust Yards"); found("spore", "Glow Spore", "#9be04a", "pile", "The Rot Marsh");
+found("frost", "Frost Shard", "#9fe3ff", "gem", "The Frozen Sea"); found("ember", "Ember", "#ff6a2a", "rock", "The Burning Isles"); found("ink", "Abyss Ink", "#4a3a9a", "pile", "The Abyss");
 
 // heal = health when eaten. buff = [stat, multiplier, seconds]
 item("coconut", "Coconut", "food", "#6d4527", "ball", { heal: 15, night: 1, odds: 3 });
@@ -118,6 +122,14 @@ block("hammock", "Hammock", "Heals you 30 every morning", 80, "#d97a4a", {});
 block("table", "Crafting Table", "Make better things here", 60, "#96683f", { solid: 1, station: 1, up: [{ wood: 4, stone: 4 }, { stone: 4, iron: 4 }, { iron: 4, gold: 4 }, { gold: 4, crystal: 4 }] });
 block("campfire", "Campfire", "Cook food here", 45, "#ff7a1e", { station: 1, light: 1, up: [{ stone: 3 }, { iron: 3 }, { gold: 3 }, { crystal: 3 }] });
 
+block("driftNet", "Drift Net", "Catches wood while you sail, and some every morning", 90, "#c7b283", { gives: "wood", drifts: 1 });
+block("helm", "Steering Wheel", "Stand next to it to sail. Monsters leave it alone.", 200, "#a87345", { solid: 1, safe: 1 });
+block("rug", "Cosy Rug", "Pretty. That is all it does.", 60, "#b9323a", { deco: 1 });
+block("flowers", "Flower Pot", "Pretty. That is all it does.", 60, "#c9653a", { deco: 1 });
+block("shelf", "Bookshelf", "Pretty. Nobody has time to read.", 90, "#7a5535", { solid: 1, deco: 1 });
+item("hammer", "Repair Hammer", "tool", "#8a9096", "hammer", { text: "Hold it and click on a damaged block to fix it" });
+item("rod", "Fishing Rod", "tool", "#a87345", "rod", { text: "Hold it near the water and click to fish" });
+
 /* ---------- Weapons, armor and trinkets ---------- */
 // arc = how far to the side it hits (1 = only straight ahead, 0 = half a circle)
 export const FISTS = { name: "Fists", kind: "fists", dmg: 8, reach: 1.25, rate: 1, arc: .4, knock: 6 };
@@ -162,6 +174,7 @@ trinket("starCompass", "Star Compass", "star", "+15% of nearly everything", [["d
 export const RECIPES = {};
 const make = (out, n, cost, at = "hand", lvl = 1) => { RECIPES[out] = { id: out, out, n, cost, need: [at, lvl] }; };
 make("club", 1, { wood: 3 }); make("wallWood", 3, { wood: 2 }); make("table", 1, { wood: 4 }); make("plank", 2, { wood: 1 }); make("campfire", 1, { wood: 3 });
+make("rod", 1, { wood: 3 }); make("rug", 1, { wood: 2 }, "table"); make("flowers", 1, { wood: 2 }, "table"); make("shelf", 1, { wood: 4 }, "table"); make("hammer", 1, { wood: 3 }, "table"); make("driftNet", 1, { wood: 5 }, "table");
 make("slingshot", 1, { wood: 4 }, "table"); make("door", 1, { wood: 2 }, "table"); make("spikes", 2, { wood: 2 }, "table"); make("scarecrow", 1, { wood: 4 }, "table");
 make("planter", 1, { wood: 3 }, "table"); make("net", 1, { wood: 4 }, "table"); make("hammock", 1, { wood: 4 }, "table");
 make("bandage", 2, { slime: 1 }, "table"); make("glueBomb", 2, { slime: 1, wood: 1 }, "table"); make("slimePuddle", 2, { slime: 2 }, "table"); make("banana", 2, { slime: 1 }, "table"); make("snorkel", 1, { slime: 4 }, "table"); make("flippers", 1, { slime: 4 }, "table");
@@ -182,7 +195,7 @@ make("starSaber", 1, { star: 5 }, ...T5); make("trident", 1, { star: 5, gold: 3 
 for (const [m, lvl] of [["stone", 2], ["iron", 3], ["gold", 4], ["crystal", 5], ["star", 5]]) for (const slot in PARTS) make(`${slot}.${m}`, 1, { [m]: { helmet: 3, chest: 5, boots: 2 }[slot] }, "table", lvl);
 make("grilledFish", 1, { fish: 1 }, "campfire"); make("bakedPotato", 1, { potato: 1 }, "campfire"); make("omelette", 1, { egg: 2 }, "campfire"); make("carrotCake", 1, { carrot: 2, egg: 1 }, "campfire", 2); make("tomatoSoup", 1, { tomato: 2 }, "campfire", 2);
 make("chiliStew", 1, { chili: 1, fish: 1, tomato: 1 }, "campfire", 3); make("pumpkinPie", 1, { pumpkin: 1, egg: 1 }, "campfire", 3);
-export const kindOf = (id) => ITEMS[id].kind === "gear" ? GEAR[id].slot === "weapon" ? "weapons" : "armor" : ITEMS[id].kind === "special" ? "specials" : ITEMS[id].kind === "food" ? "food" : "blocks";
+export const kindOf = (id) => ITEMS[id].kind === "gear" ? GEAR[id].slot === "weapon" ? "weapons" : "armor" : ["special", "tool"].includes(ITEMS[id].kind) ? "specials" : ITEMS[id].kind === "food" ? "food" : "blocks";
 
 /* ---------- Small goals for new players, one at a time ---------- */
 export const GOALS = [
@@ -192,7 +205,7 @@ export const GOALS = [
 ];
 
 /* ---------- Monsters ---------- */
-const mob = (name, night, hp, dmg, speed, size, color, loot, more = {}) => ({ name, night, hp, dmg, speed, size, color, loot, xp: Math.ceil(hp / 12), ...more });
+const mob = (name, night, hp, dmg, speed, size, color, loot, more = {}) => ({ name, night, hp, dmg, speed, size, color, loot, xp: Math.ceil(Math.min(hp / 12, 20 + hp / 24)), ...more });
 export const MONSTERS = {
   crab: mob("Crab", 1, 20, 5, 1.6, .8, "#c2452d", ["wood", "fish"]),
   zombie: mob("Drowned Zombie", 1, 26, 6, 1.15, .9, "#6f8f62", ["wood"]),
@@ -230,6 +243,22 @@ export const MONSTERS = {
   colossus: mob("Coral Colossus", 15, 1500, 28, .9, 2.6, "#c2595f", ["crystal", "gold"], { boss: 1, smash: 4, look: "golem" }),
   leviathan: mob("Leviathan", 20, 2600, 34, 1.5, 2.6, "#27465a", ["star", "crystal"], { boss: 1, charge: 1, look: "angler" }),
   kraken: mob("The Kraken", 25, 4200, 38, 1, 2.9, "#7c2f45", ["star"], { boss: 1, smash: 3, look: "octopus", ranged: { keep: 3.5, cd: 2.4, speed: 5, fan: 5 } }),
+  // Only in the Campaign. guard = lives somewhere and leaves you alone until you come close.
+  raider: mob("Raider", 99, 40, 8, 1.7, 1, "#8a3f2a", ["wood", "iron"], { sea: 1, look: "pirate" }),
+  gunner: mob("Raider Gunner", 99, 30, 7, 1.3, .95, "#4f5a3a", ["iron"], { sea: 1, look: "pirate", ranged: { keep: 5, cd: 2.8, speed: 6 } }),
+  brute: mob("Raider Brute", 99, 130, 16, 1.1, 1.35, "#5a2d2d", ["iron", "gold"], { sea: 1, look: "pirate", smash: 2 }),
+  hunter: mob("Monster Hunter", 99, 70, 12, 1.8, 1, "#3a4a5a", ["gold"], { sea: 1, look: "fishman", charge: 1 }),
+  icicle: mob("Ice Golem", 99, 150, 15, .9, 1.2, "#a9dff0", ["frost"], { sea: 1, look: "golem", smash: 2 }),
+  cinder: mob("Cinder Crab", 99, 90, 16, 1.7, 1, "#ff6a2a", ["ember"], { sea: 1, look: "crab", charge: 1 }),
+  bogling: mob("Bogling", 99, 60, 10, 1.6, .85, "#6f9a2a", ["spore"], { sea: 1, look: "frog", hop: 1 }),
+  tideKing: mob("Old Pincer", 99, 380, 12, 1.2, 2.2, "#c9772f", ["stone", "wood"], { boss: 1, sea: 1, smash: 2, look: "crab" }),
+  fogCaptain: mob("Captain Hollow", 99, 1100, 16, 1.4, 1.9, "#9fb4bf", ["pearl", "iron"], { boss: 1, sea: 1, charge: 1, look: "pirate" }),
+  foreman: mob("The Foreman", 99, 1300, 17, 1, 2, "#a8652f", ["gearwheel", "iron"], { boss: 1, sea: 1, smash: 4, look: "robot", ranged: { keep: 3, cd: 2.6, speed: 6, fan: 3, shot: "ball" } }),
+  bogMother: mob("Bog Mother", 99, 2800, 21, 1.5, 2.4, "#5f8a24", ["spore", "gold"], { boss: 1, sea: 1, hop: 1, look: "frog" }),
+  frostKing: mob("The Frost King", 99, 3000, 21, 1.6, 2.4, "#cfeaf5", ["frost", "gold"], { boss: 1, sea: 1, charge: 1, look: "penguin" }),
+  magmaTitan: mob("Magma Titan", 99, 5000, 23, .95, 2.7, "#d9431a", ["ember", "crystal"], { boss: 1, sea: 1, smash: 5, look: "golem", ranged: { keep: 4, cd: 3, speed: 5, fan: 5, shot: "magic" } }),
+  deepOne: mob("The Deep One", 99, 9500, 24, 1.2, 3.1, "#2b2350", ["ink", "star"], { boss: 1, sea: 1, smash: 4, look: "octopus", ranged: { keep: 4, cd: 2.2, speed: 5.4, fan: 7 } }),
+  forgotten: mob("The Forgotten", 99, 10000, 26, 1.7, 2.5, "#bfe6e8", ["ink", "star"], { boss: 1, sea: 1, secret: 1, fly: 1, look: "ghost", ranged: { keep: 4.5, cd: 2.4, speed: 5.5, fan: 5, shot: "magic" } }),
   duckKing: mob("The Rubber King", 30, 6500, 45, 1.4, 3, "#ffd02e", ["star", "gold"], { boss: 1, charge: 1, smash: 5 }),
 };
 export const VARIANTS = {
@@ -312,7 +341,12 @@ up("aura", "iceStaff", "Cold Shoulder", "Monsters near you are 15% slower", "aur
 up("revive", "pearlHome", "Second Chance", "Survive one deadly hit", "revive", "add", 1, 2, 1);
 export const BASE_STATS = {
   dmg: 1, rate: 1, reach: 1, speed: 4, max: 100, armor: 1, magnet: 1.3, luck: 0, xp: 1, crit: .04, critDmg: 2, knock: 1, wide: 0, fists: 1, firstHit: 0, lastStand: 0, fresh: 0, rage: 0,
-  dodge: 0, thorns: 0, bouncy: 0, slippery: 0, escape: 0, safeHp: RULES.safeHp, safeTime: RULES.safeTime, food: 1, stomach: 0, buffTime: 1, polish: 1, swim: 1, breath: RULES.breath, gadget: 1, boom: 1, pockets: 0,
+  regen: 0, dodge: 0, thorns: 0, bouncy: 0, slippery: 0, escape: 0, safeHp: RULES.safeHp, safeTime: RULES.safeTime, food: 1, stomach: 0, buffTime: 1, polish: 1, swim: 1, breath: RULES.breath, gadget: 1, boom: 1, pockets: 0,
   bow: 1, bowRate: 1, blockHp: 1, turret: 1, turretRate: 1, turretRange: 1, trap: 1, trapRate: 1, wallThorns: 0, morningFix: 0, harvest: 0, driftwood: 0, seeds: 1, boss: 1, bossLoot: 0,
   splash: 0, burn: 0, frost: 0, shock: 0, double: 0, arrows: 1, pierce: 0, finish: 0, thrift: 0, killHeal: 0, bubble: 0, aura: 0, revive: 0,
 };
+
+/* ---------- Blueprints: only for players who found the drawing ---------- */
+// Filled by blueprints.js. from: how to get it, shown in the collection.
+export const BLUEPRINTS = {};
+export const define = { item, block, weapon, gear, trinket, special, make };
