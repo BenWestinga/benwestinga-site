@@ -32,7 +32,7 @@ export async function website({ dir = mkdtempSync(join(tmpdir(), "site-test-")),
 // One browser: its own cookies, and the mark of the page that is open.
 export function browser(origin) {
   const b = { cookie: "", mark: "", cookies: [], calls: 0, cut: null };
-  b.fetch = async (path, options = {}) => { // like fetch in a page, so the files in assets/site can use it
+  b.fetch = async (path, options = {}) => { // like fetch in a page, so the files in games/shared/site can use it
     b.calls++; const { keepalive, credentials, cache, ...rest } = options;
     if (b.cut === "before") throw new TypeError("offline");
     const reply = await fetch(origin + path, { redirect: "manual", ...rest, headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", ...(b.cookie && { Cookie: b.cookie }), ...rest.headers } });

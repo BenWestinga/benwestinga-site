@@ -1,5 +1,5 @@
-// The connection with the server: progress, best players and playing with others. Who you are is up to the website, see assets/site/session.js.
-import { createSession } from "../../assets/site/session.js";
+// The connection with the server: progress, best players and playing with others. Who you are is up to the website, see games/shared/site/session.js.
+import { createSession } from "../shared/site/session.js";
 export const site = createSession();
 // leaving: the page closes, so nobody waits for the answer
 export const ask = (path, body, leaving = false) => site.api(body ? "POST" : "GET", `wreck/${path}`, body, { leaving, timeout: 8000 });

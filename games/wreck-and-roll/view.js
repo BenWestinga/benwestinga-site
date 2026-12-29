@@ -1,5 +1,5 @@
 // Draws the game in 3D. It only reads the game state, it never changes the rules.
-import * as T from "../../assets/vendor/three.min.js";
+import * as T from "../shared/vendor/three.min.js";
 import { ITEMS, BLOCKS, GEAR, MONSTERS } from "./data.js";
 import { key, CENTER, LOW, defOf, focus as focusOf, shopSpot } from "./sim.js";
 import { dry } from "./campaign.js";

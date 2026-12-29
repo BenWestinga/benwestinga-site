@@ -1,6 +1,6 @@
 // The homepage: games, signing in, your profile, your account and the owner's page.
 // Without a server for accounts (now on benwestinga.com) only the games are shown, and those work.
-import { createSession } from "/assets/site/session.js";
+import { createSession } from "/games/shared/site/session.js";
 
 const session = createSession(), $ = (id) => document.getElementById(id), nav = $("nav"), page = $("page"), games = $("games");
 const AVATARS = { raft: ["🛟", "Reddingsboei"], crab: ["🦀", "Krab"], duck: ["🦆", "Eend"], anchor: ["⚓", "Anker"], parrot: ["🦜", "Papegaai"], octopus: ["🐙", "Octopus"], coconut: ["🥥", "Kokosnoot"], star: ["⭐", "Ster"] };

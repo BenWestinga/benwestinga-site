@@ -1,5 +1,5 @@
 // Every texture and 3D model is made here with code, so there are no image files to load.
-import * as T from "../../assets/vendor/three.min.js";
+import * as T from "../shared/vendor/three.min.js";
 import { ITEMS, MATERIALS, BLOCKS, GEAR, MONSTERS, VARIANTS, CROPS } from "./data.js";
 import { EXTRA_BLOCKS, EXTRA_GEAR, EXTRA_ITEMS, EXTRA_SHOTS, EARNED_HATS, RAIDER_RAFT, SHOP_BOAT, THINGS } from "./models-extra.js";
 import { OUTFITS, SKINS } from "./cosmetics.js";

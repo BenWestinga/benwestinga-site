@@ -1,9 +1,9 @@
 // Saved Campaigns. auto: where you stopped. checkpoint: the moment you arrived at this level; when you sink you go back to that.
-// A guest's Campaign stays in this browser. With an account it is kept there, see assets/site/saves.js, and nothing of it stays in this browser.
+// A guest's Campaign stays in this browser. With an account it is kept there, see games/shared/site/saves.js, and nothing of it stays in this browser.
 import * as Sim from "./sim.js";
 import * as net from "./net.js";
 import { MAIN } from "./world.js";
-import { createSaveClient } from "../../assets/site/saves.js";
+import { createSaveClient } from "../shared/site/saves.js";
 
 const SAY = { dirty: "Not saved yet", saving: "Saving…", saved: "Saved", offline: "No connection. Your progress is only in this tab", waiting: "Saving in a moment…" };
 // on: hold() stops the game for a question, resume() goes on, restart(state) starts from another save, menu() leaves without saving

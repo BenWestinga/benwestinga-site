@@ -1,5 +1,5 @@
 // Draws the world of the Campaign around the raft: islands, people, ships, weather and the parts of your own ship.
-import * as T from "../../assets/vendor/three.min.js";
+import * as T from "../shared/vendor/three.min.js";
 import { CENTER, key } from "./sim.js";
 import { ZONES, zoneAt, TALL, NIGHTS, edge, natureOf, ringOf } from "./world.js";
 import { nearPlaces, thingsOf, lies, zoneNow, goalOf, toWorld, toLocal, levelOf } from "./campaign.js";

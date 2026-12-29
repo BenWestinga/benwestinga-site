@@ -7,10 +7,10 @@ This repository is public. Never commit credentials, player data, server details
 
 - `index.html`, `style.css`, `script.js`: homepage. Other new files in the root do not appear on the live site.
 - `games/<name>/`: one folder per game, with its own `index.html`, `style.css` and `game.js`. Use lowercase names and relative paths.
-- `assets/`: files shared between pages.
+- `games/shared/`: files shared between pages and games. Do not use a root folder `assets/`: that folder probably cannot be written on the live server.
 - `tools/site.mjs`: local helper, not served on the live site.
 - `tools/serve.mjs`, `tools/accounts/`: the local server with accounts, saves, the owner's page and the commands. Read `docs/accounts.md` before changing it. It saves outside the repository, in `SITE_DATA` or `WRECK_DATA`.
-- `assets/site/`: the browser side of accounts and saves. The homepage and every game use these two files; never build a second login.
+- `games/shared/site/`: the browser side of accounts and saves. The homepage and every game use these two files; never build a second login.
 - `tools/wreck-server.mjs`: what players earn in Wreck & Roll, best players and rooms for two to eight players, at `/api/wreck/`. Only in the local preview.
 
 ## Wreck & Roll (`games/wreck-and-roll/`)

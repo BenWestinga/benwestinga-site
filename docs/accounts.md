@@ -38,7 +38,7 @@ There are no secrets to configure. Databases, copies and logs never belong in gi
 
 - `tools/serve.mjs`: pages, accounts and game rooms behind one address.
 - `tools/accounts/service.mjs`: accounts, sessions, saves, profile, owner's page. `identity.mjs`: names and passwords. `db.mjs` and `migrations/`: the database (SQLite). `registry.mjs`: the games. `cli.mjs`: the commands.
-- `assets/site/session.js`: who is signed in on a page. `assets/site/saves.js`: saving for games, with retries and conflicts. The homepage and all games use these.
+- `games/shared/site/session.js`: who is signed in on a page. `games/shared/site/saves.js`: saving for games, with retries and conflicts. The homepage and all games use these.
 - `tools/wreck-server.mjs`: what Wreck & Roll earns, its lists and its rooms. It has no accounts of its own; it asks the service who somebody is.
 
 A **save** (`game_saves`) is what the player's browser says. A **record** (`game_records`) is what the server counted itself, such as achievements. The lists of best players only use records.
@@ -49,8 +49,8 @@ A **save** (`game_saves`) is what the player's browser says. A **record** (`game
 2. In the game:
 
 ```js
-import { createSession } from "../../assets/site/session.js";
-import { createSaveClient } from "../../assets/site/saves.js";
+import { createSession } from "../shared/site/session.js";
+import { createSaveClient } from "../shared/site/saves.js";
 const session = createSession(), saves = createSaveClient({ gameId: "my-game", schemaVersion: 1, session });
 await session.check();
 if (session.state.kind === "member") { const { state } = await saves.load(); /* start from state */ }
