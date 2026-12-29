@@ -17,7 +17,11 @@ function sea() { // the colours of all seas, drawn once and stretched, so they f
     g.putImageData(img, 0, 0);
   });
 }
-const clouds = () => puffs ||= [0, 1, 2].map((v) => paint(160, 130, (g) => { for (let i = 0; i < 9; i++) { const x = 45 + rnd(v * 20 + i) * 70, y = 45 + rnd(v * 31 + i + 5) * 36, r = 26 + rnd(v * 7 + i) * 18; const f = g.createRadialGradient(x, y - r * .3, r * .1, x, y, r); f.addColorStop(0, "#ffffffe0"); f.addColorStop(.45, "#f2f6f9b0"); f.addColorStop(.8, "#cfdae340"); f.addColorStop(1, "#b9c9d600"); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); } }));
+const clouds = () => puffs ||= [0, 1, 2].map((v) => paint(200, 140, (g) => { // soft mist: wide, faint spots on top of each other, a little blue below
+  const spot = (x, y, r, color, most) => { const f = g.createRadialGradient(x, y, 0, x, y, r); for (let i = 0; i <= 8; i++) f.addColorStop(i / 8, `rgba(${color},${most * (.5 + .5 * Math.cos(Math.PI * i / 8))})`); g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  for (let i = 0; i < 6; i++) spot(62 + rnd(v * 20 + i) * 76, 66 + rnd(v * 31 + i) * 22, 44 + rnd(v * 7 + i) * 12, "196,212,224", .3);
+  for (let i = 0; i < 8; i++) spot(56 + rnd(v * 17 + i + 3) * 88, 52 + rnd(v * 13 + i + 9) * 24, 38 + rnd(v * 5 + i) * 14, "246,250,252", .38);
+}));
 const curve = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, bend = (rnd(a.x + b.y) - .5) * l * .5; return { x: (a.x + b.x) / 2 - dy / l * bend, y: (a.y + b.y) / 2 + dx / l * bend }; };
 const along = (a, m, b, t) => ({ x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * m.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * t * (1 - t) * m.y + t * t * b.y });
 
@@ -84,7 +88,7 @@ export function createChart(ui, api) { // api: game(), go(id, again), reset(), s
     for (let j = cy0; j <= cy1; j++) for (let i = cx0; i <= cx1; i++) {
       const n = i * 73 + j * 179, cx = (i + rnd(n)) * gap + Math.sin(time * .22 + n) * 2.4, cy = (j + rnd(n + 1)) * gap; let near = 1e9;
       for (const l of open) { const age = appear?.ids.includes(l.id) ? Math.min(1, Math.max(0, (time - appear.at) / 1.6)) : 1, dd = Math.hypot(l.x - cx, l.y - cy) - (l.place?.r || 7) * GROW * age + (1 - age) * 60; if (dd < near) near = dd; }
-      const a = Math.max(0, Math.min(1, (near - 15) / 14)); if (a <= .02) continue; const s = (30 + rnd(n + 2) * 16) * big * k, p = sprites[(n % 3 + 3) % 3]; g.globalAlpha = a; g.drawImage(p, X(cx) - s / 2, Y(cy) - s * .4, s, s * .8);
+      const a = Math.max(0, Math.min(1, (near - 15) / 14)); if (a <= .02) continue; const s = (52 + rnd(n + 2) * 22) * big * k, p = sprites[(n % 3 + 3) % 3]; g.globalAlpha = a; g.drawImage(p, X(cx) - s / 2, Y(cy) - s * .35, s, s * .7);
     }
     g.globalAlpha = 1;
     const at = trip ? along(trip.a, trip.m, trip.b, Math.min(1, (time - trip.at) / trip.long)) : LEVELS[S.sea.level]; if (at) { ship(g, X(at.x) + (trip ? 0 : ((at.place?.r || 5) * GROW + 3) * k), Y(at.y), 17 * d, time); if (trip) { mid.x += (at.x - mid.x) * .08; mid.y += (at.y - mid.y) * .08; clampMid(); } }

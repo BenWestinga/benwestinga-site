@@ -37,7 +37,7 @@ isle("smithy", ["ashNight"]); isle("forge", ["ashNight"]); isle("ashHaven", ["sm
 // The Abyss
 night("noStars", "A Night without Stars", 268, 160, ["greatLock"], "fog", { nights: 2, hard: -5 });
 isle("spireC", ["noStars"]); isle("spireA", ["spireC"]); isle("spireB", ["spireC"]); isle("nameless", ["spireA"], { secret: "path.nameless" });
-night("longNight", "The Longest Night", 345, 82, ["spireB", "spireA"], "storm", { nights: 2, hard: -4 });
+night("longNight", "The Longest Night", 345, 82, ["spireB", "spireA"], "storm", { nights: 2, hard: -6 });
 isle("lastLight", ["longNight"]);
 
 export const LEVEL_IDS = Object.keys(LEVELS);

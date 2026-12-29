@@ -56,12 +56,12 @@ let sea;
 const ui = createUi(view, audio, { game: () => S, me: P, act, slot: (i) => { if (mode === "play") useSlot(i); }, key: (id) => controls.key(id), move: startMoving, sea: () => sea });
 sea = createSeaUi(ui, { game: () => S, me: P, act, mini: (canvas, S) => chart.mini(canvas, S) });
 const { el, pic, button, closeModal } = ui, atlas = createAtlas(ui, knows);
-const account = createAccount(store, { news, profile: (p) => profile.take(p), change() { if (mode === "menu" && profile) showMenuRaft(); } });
+const account = createAccount(store, { news, profile: (p) => { profile.take(p); learn(p); }, change() { if (mode === "menu" && profile) showMenuRaft(); } });
 let hub; profile = createProfile(ui, view, audio, store, account, () => hub.own()); hub = createHub(ui, audio, account, profile);
-const chart = createChart(ui, { game: () => S, go: arrive, reset: () => { audio.play("click"); resetCampaign(); }, stop: toMenu }), saves = createSaves(store, account), loading = createLoading(ui, helpLines);
+const chart = createChart(ui, { game: () => S, go: arrive, reset: () => { audio.play("click"); resetCampaign(); }, stop: toMenu }), saves = createSaves(store, account, ui, { hold: holdStill, resume: goOn, restart(data) { if (S.sea && mode !== "menu") startCampaign(data, true); else closeModal(); }, menu() { if (mode === "menu") closeModal(); else quit(); } }), loading = createLoading(ui, helpLines);
 function showMenuRaft() { S = menuScene(); me = 0; view.setGame(S, 0, [profile.card()]); }
 showMenuRaft();
-const signing = account.check();
+const signing = account.check().then(who);
 let counting; const countSoon = () => { const game = S; clearTimeout(counting); counting = setTimeout(() => { if (S === game && !["menu", "load", "over"].includes(mode)) account.send(S); }, 1200); }; // a few things at once count together
 // New achievements and blueprints slide in, also in the menu.
 function news({ ach, bps }) {
@@ -75,11 +75,12 @@ const stopBuilding = () => { if (moving) moving = null; else if (BLOCKS[Sim.held
 function startMoving(b) { if (BLOCKS[Sim.held(P())]) act("weapon"); moving = { type: b.type, x: b.x, y: b.y, id: b.id }; turn = b.rot || 0; }
 
 /* ---------- What you have ever seen, for the atlas ---------- */
-const seen = new Set(store.get("known", ["wood", "plank", "club", "coin"]));
+const BASIC = ["wood", "plank", "club", "coin"], seen = new Set(store.get("known", BASIC));
+function learn(p) { seen.clear(); for (const id of p ? [...BASIC, ...p.known] : store.get("known", BASIC)) seen.add(id); } // the Atlas of whoever is signed in
 function knows(id) { const mob = id.startsWith("mob:") && id.split(":")[1]; return seen.has(mob ? `mob:${mob}` : id) || !!(mob ? account.p.total[`kill.${mob}`] : account.p.bps[id]); }
 function lookAround() { // everything on your raft and around it
   const before = seen.size; for (const id of S.seen) seen.add(id); for (const id in S.gear) seen.add(id); for (const id in S.items) if (S.items[id] > 0) seen.add(id); for (const b of S.blocks.values()) seen.add(b.type); for (const m of S.mobs) seen.add(`mob:${m.type}`);
-  for (const w of S.shop || []) seen.add(w.id); for (const id of [...Object.keys(P().taken), ...P().choices || []]) seen.add(`up:${id}`); if (seen.size !== before) store.set("known", [...seen]);
+  for (const w of S.shop || []) seen.add(w.id); for (const id of [...Object.keys(P().taken), ...P().choices || []]) seen.add(`up:${id}`); if (seen.size !== before) { if (account.mine) account.know([...seen]); else store.set("known", [...seen]); }
 }
 
 /* ---------- Size of buttons and text ---------- */
@@ -186,7 +187,7 @@ addEventListener("keydown", (e) => {
   if (mode === "menu") { if ($("modal").hidden) wake(); return; }
   if (mode === "level") { keys.add(e.code); const n = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code]; if (n !== undefined) takeUpgrade?.(n); return; }
   if (mode === "map") { if (!$("modal").hidden) return; if (chart.key(e.code)) return e.preventDefault(); if ((e.code === "Escape" || controls.actionOf(e.code) === "map") && !chart.busy) { chart.close(); mode = "play"; } return; }
-  if (e.code === "Escape") { if (mode === "pause") return resume(); if (mode !== "play") return; if (ui.isOpen()) return ui.close(); return pause(); }
+  if (e.code === "Escape") { if (mode === "pause") return pausedBy === "save" ? undefined : resume(); if (mode !== "play") return; if (ui.isOpen()) return ui.close(); return pause(); }
   if (mode !== "play") return;
   keys.add(e.code); pressed(e.code);
 });
@@ -240,9 +241,10 @@ function intro() {
     ${item("atlas", "red", "Atlas", "M2 4c4-1.500 7-1 9.300.8v15C9 18 6 17.500 2 19zM22 4c-4-1.500-7-1-9.300.8v15C15 18 18 17.500 22 19z")}
     ${item("collection", "gold", "Collection", "M12 2l3 6.300 6.800.9-5 4.700 1.300 6.900L12 17.500 5.900 20.800l1.300-6.900-5-4.700L9 8.300z")}
     ${item("play", "play", "Play", "M7 4l13 8-13 8z")}
-    ${net.ACCOUNTS ? item("ranks", "red", "Best players", "M9 3h6v18H9zM2 10h6v11H2zM16 13h6v8h-6z") : ""}
+    ${item("ranks", "red", "Best players", "M9 3h6v18H9zM2 10h6v11H2zM16 13h6v8h-6z")}
     ${item("you", "blue", "You", "M12 2.500a4.700 4.700 0 1 1 0 9.400 4.700 4.700 0 0 1 0-9.400zM3 21.500c0-5 3.500-8 9-8s9 3 9 8z")}
     ${item("sound", "gold", "Settings", "M10 2h4l.6 2.900 2 .9L19.200 4.200 22 7l-1.600 2.600.8 2L24 12v0l-2.800.6-.8 2L22 17.200 19.200 20l-2.600-1.600-2 .8L14 22h-4l-.6-2.800-2-.8L4.800 20 2 17.200l1.600-2.600-.8-2L0 12l2.800-.6.8-2L2 7l2.800-2.800L7.400 5.800l2-.9zM12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z")}</div>`;
+  $("menu").querySelector("[data-go=ranks]").parentElement.hidden = true; const me = button("", "tiny blue", () => { audio.play("click"); profile.show(() => { closeModal(); showMenuRaft(); }, "account"); }); me.id = "who"; me.hidden = true; $("menu").append(me);
   setTimeout(() => $("logo")?.classList.add("done"), 1900);
   $("menu").addEventListener("click", wake);
   const GO = { play: chooseMode, help, collection: () => hub.collection(closeModal), ranks: () => hub.ranks(closeModal), sound: () => sounds(), atlas: () => atlas.show(audio, closeModal), you: () => profile.show(() => { closeModal(); showMenuRaft(); }) };
@@ -254,8 +256,18 @@ function wake() {
   $("menu").classList.add("ready-menu"); audio.play("thud");
 }
 const choice = (picture, title, text, cls, run) => { const b = button("", cls, () => { audio.play("click"); run(); }); b.append(pic(picture), title, el("small", "", text)); if (!run) b.disabled = true; return b; };
+// Shows who is playing, and only what this website can do.
+function who() {
+  const { kind } = net.site.state, b = $("who"); if (!b) return; b.hidden = kind === "none"; b.textContent = account.signed() ? account.name : kind === "error" ? "Account not reachable" : "Guest · Sign in";
+  $("menu").querySelector("[data-go=ranks]").parentElement.hidden = !account.online;
+}
+// Another page signed in or out. Somebody else's game does not go on under your name.
+net.site.on(async (now, old) => {
+  if (mode === "menu") { if (saves.pending) return; await account.follow().catch(() => {}); if (!account.mine) saves.forget(); return who(); }
+  if (now.kind === "member" && old.kind !== "loading" && !account.signed()) { saves.forget(); quit(); ui.notice("Another account is signed in now"); }
+});
 async function chooseMode() {
-  await signing; await account.check();
+  await signing; await account.check(); who();
   const { best } = account.p, modes = el("div", "modes four",
     choice("ship:mast", "Campaign", best.campaigns ? "Finished! Sail again?" : best.chapters ? `Your best: ${best.chapters} of 10 chapters` : "Sail from island to island and find every secret", "gold", campaign),
     choice("cutlass", "Endless", best.endless ? `Your best: ${best.endless} ${best.endless === 1 ? "night" : "nights"}` : "How many nights can you survive?", "", endless),
@@ -267,11 +279,16 @@ function endless() {
   ui.modal("Endless", [el("div", "modes two", choice("plank", "Alone", "Just you and the sea", "", () => startSolo()), choice("table", "Together", account.online ? "Two players on one raft" : "This needs the game server", "blue", account.online && (() => lobby("coop"))))], [["Back", "red", chooseMode]]);
 }
 // No questions first: you go on where you were. The Campaign is for one player.
-async function campaign() { startCampaign(await saves.get("auto") || await saves.get("checkpoint")); }
+async function campaign() {
+  let data; try { data = await saves.get("auto") || await saves.get("checkpoint"); } catch (e) { return ui.modal("Your Campaign did not load", [el("p", "", `${e.message} Nothing is lost.`)], [["Try again", "", campaign], ["Back", "red", chooseMode]]); }
+  if (data || !saves.offer()) return startCampaign(data);
+  const take = async () => { try { startCampaign(await saves.adopt()); } catch { ui.modal("That did not work", [el("p", "", "Your Campaign is still in this browser.")], [["Back", "", chooseMode]]); } };
+  ui.modal("Take your Campaign with you?", [el("p", "", `You played a Campaign in this browser as a guest. Do you want to keep it in the account of ${account.name}?`), el("p", "", "What you earned with it as a guest stays in this browser. From now on everything counts for your account.")], [[`Yes, save it for ${account.name}`, "", take], ["No, start a new one", "blue", () => startCampaign(null)], ["Back", "red", chooseMode]]);
+}
 // Two questions, because there is no way back.
 function resetCampaign() {
   const no = ["No, keep it", "", closeModal];
-  ui.modal("Reset the Campaign?", [el("p", "", "Your raft, your things, your map and your quests will be gone."), el("p", "", "Achievements, blueprints and looks stay.")], [["Yes, reset it", "red", () => ui.modal("Are you really sure?", [el("p", "", "This cannot be undone.")], [["Delete my Campaign", "red", () => { saves.wipe(); audio.play("thud"); closeModal(); startCampaign(null); }], no])], no]);
+  ui.modal("Reset the Campaign?", [el("p", "", "Your raft, your things, your map and your quests will be gone."), el("p", "", "Achievements, blueprints and looks stay.")], [["Yes, reset it", "red", () => ui.modal("Are you really sure?", [el("p", "", "This cannot be undone.")], [["Delete my Campaign", "red", async () => { try { await saves.wipe(); } catch (e) { return ui.modal("Not deleted", [el("p", "", e.message)], [["OK", "", closeModal]]); } audio.play("thud"); closeModal(); startCampaign(null); }], no])], no]);
 }
 
 /* ---------- The map of the Campaign ---------- */
@@ -471,9 +488,15 @@ function startVersus(seed, tell, quick) { if (tell) line.send({ k: "vs", seed, q
 // Once more: Endless from the start, the Campaign from the moment you arrived at this level.
 async function again() { if (kind === "campaign") startCampaign(await saves.back(), true); else if (role === "host") startHost(true); else startSolo(true); }
 // Keeps where you are in the Campaign. Not while you are losing.
-function keep(leaving) { if (S.sea && !S.over && !["menu", "load"].includes(mode)) saves.save(S, "auto", leaving); }
-function toMenu(then) { clearInterval(filling); cup = null; $("cup").hidden = true; keep(); chart.close(); closeModal(); if (!["menu", "load"].includes(mode)) account.send(S); loading.close(); hangUp(); host = guest = null; friendsRun = ""; set.theirs = false; mode = "load"; wipe(() => { closeModal(); ui.close(); role = "solo"; showMenuRaft(); view.setMenu(true); mode = "menu"; document.body.classList.add("in-menu"); document.body.classList.remove("preparing", "night", "soon", "low-health", "duel"); audio.mood("menu"); if (typeof then === "function") then(); }); }
-addEventListener("pagehide", () => { if (["menu", "load"].includes(mode)) return; keep(true); account.send(S, true); });
+let kept = 0;
+function keep() { kept = performance.now(); if (S.sea && !S.over && !["menu", "load"].includes(mode)) saves.save(S, "auto"); }
+function toMenu(then) { keep(); if (!["menu", "load"].includes(mode)) account.send(S); saves.settled(); quit(then); }
+function quit(then) { clearInterval(filling); cup = null; $("cup").hidden = true; chart.close(); closeModal(); loading.close(); hangUp(); host = guest = null; friendsRun = ""; set.theirs = false; mode = "load"; wipe(() => { closeModal(); ui.close(); role = "solo"; showMenuRaft(); view.setMenu(true); mode = "menu"; document.body.classList.add("in-menu"); document.body.classList.remove("preparing", "night", "soon", "low-health", "duel"); audio.mood("menu"); account.follow().catch(() => {}).then(who); if (typeof then === "function") then(); }); }
+addEventListener("pagehide", () => { if (["menu", "load"].includes(mode)) return; keep(); saves.settled(true); account.send(S, true); });
+// The homepage asks this before it closes the game. False: something is not saved.
+window.leaveGame = async () => { keep(); if (!["menu", "load"].includes(mode)) account.send(S); return saves.settled(); };
+account.signOut = async () => { if (!account.warned && !await saves.settled()) { account.warned = true; throw new Error("Your last progress is not saved yet. Press again to sign out anyway."); } account.warned = false; await net.site.logout(); saves.forget(); account.leave(); who(); };
+if (!["127.0.0.1", "localhost"].includes(location.hostname)) $("free").remove(); // only for testing on your own computer
 function pause() {
   if (mode !== "play") return;
   if (together()) line.send({ k: "pause", on: 1, by: P().name });
@@ -484,6 +507,9 @@ function showPause(by) {
   mode = "pause"; pausedBy = by || "you"; letGo();
   ui.modal(by ? `${by} paused the game` : role === "versus" ? "Menu" : "Paused", [...(role === "versus" ? [el("p", "", "The match goes on while you are here! If you stop, your friend wins.")] : []), ...(S.sea ? [el("p", "", "Your Campaign is saved when you stop. If you sink, you try the same level again.")] : []), ...(role === "cup" ? [el("p", "", line ? "The tournament goes on while you are here!" : "If you stop now, you are out of the tournament.")] : []), ...(S.cheat ? [el("p", "", "You used free stuff, so this game does not count.")] : []), el("div", "menu-row", ...[["Continue", "", resume], ["How to play", "blue", () => explain(kind, () => showPause(by))], ["Collection", "gold", () => hub.collection(() => showPause(by))], ["Atlas", "blue", () => atlas.show(audio, () => showPause(by))], ["Settings", "gold", () => sounds(() => showPause(by))], [S.sea ? "Save and stop" : "Stop", "red", toMenu]].map(([t, c, run]) => button(t, c, () => { audio.play("click"); run(); })))], []);
 }
+function holdStill() { if (mode === "play" || mode === "level" || mode === "map") { chart.close(); mode = "pause"; pausedBy = "save"; letGo(); ui.close(); } }
+// After a question about saving: back to where you were.
+function goOn() { if (mode === "menu") closeModal(); else if (mode === "over") ui.modal("Shipwreck!", [el("p", "", "Your raft is gone, but your Campaign is not.")], [["Try again", "", () => { closeModal(); again(); }], ["Stop", "red", toMenu]]); else endPause(); }
 function endPause() { if (mode !== "pause") return; closeModal(); mode = "play"; pausedBy = ""; picked = ""; }
 function resume() { if (together()) line.send({ k: "pause", on: 0 }); endPause(); }
 
@@ -572,6 +598,7 @@ function update(now) { // the game itself, without drawing
   if (role === "versus" && line && now - lastStatus > 1000) { lastStatus = now; status(0); judge(); }
   if (!["over", "lost", "pause", "map"].includes(mode)) choices();
   if (cleared && mode === "play" && now > cleared.at && !ui.isOpen() && !P().choices && !S.over) showCleared(cleared);
+  if (S.sea && mode === "play" && now - kept > 20000) keep();
   if (now - counted > (account.signed() ? 45000 : 1500)) { counted = now; if (account.signed()) countSoon(); else if (!["over", "lost"].includes(mode)) account.send(S); } // without a server you see what you earned right away
   return dt;
 }

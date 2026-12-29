@@ -6,14 +6,15 @@ const COLORS = ["#1c1216", "#ffffff", "#8a8f96", "#d9303a", "#f2812a", "#ffd02e"
 const NAMES = { skin: "Skin", hair: "Hair", hairColor: "Hair color", face: "Face", hat: "Hat", shirt: "Shirt", pants: "Pants" };
 
 export function createProfile(ui, view, audio, store, account, own) { // own: the page with your profile, from hub.js
-  const { el, button } = ui, saved = store.get("profile", {});
-  const me = { look: fixLook(saved.look), flag: { name: String(saved.flag?.name || "").slice(0, 14), art: typeof saved.flag?.art === "string" ? saved.flag.art : "" } };
+  const { el, button } = ui;
+  const own1 = () => { const saved = store.get("profile", {}); return { look: fixLook(saved.look), flag: { name: String(saved.flag?.name || "").slice(0, 14), art: typeof saved.flag?.art === "string" ? saved.flag.art : "" } }; }, me = own1(); // of this browser
   let tab = "look", timer;
   const keep = () => {
-    store.set("profile", me);
-    clearTimeout(timer); if (net.signedIn()) timer = setTimeout(() => net.ask("save", { look: me.look, flag: me.flag }).catch(() => {}), 800);
+    if (!account.mine) return store.set("profile", me);
+    clearTimeout(timer); timer = setTimeout(() => account.signed() && net.ask("save", { look: me.look, flag: me.flag }).catch(() => {}), 800);
   };
-  function take(profile) { me.look = fixLook(profile.look); me.flag = { name: profile.flag.name, art: profile.flag.art }; if (!me.flag.name) me.flag.name = profile.name.slice(0, 14); store.set("profile", me); }
+  // profile: from the account that is signed in now. null: nobody, so back to the one of this browser.
+  function take(profile) { clearTimeout(timer); if (!profile) return void Object.assign(me, own1()); me.look = fixLook(profile.look); me.flag = { name: profile.flag.name || profile.name.slice(0, 14), art: profile.flag.art }; }
   const portrait = () => { const { outfit, hat } = account.style(); return view.icon(`look:${JSON.stringify({ ...me.look, dress: { outfit, hat } })}`); };
 
   function lookPage() {
@@ -61,27 +62,17 @@ export function createProfile(ui, view, audio, store, account, own) { // own: th
   }
 
   function accountPage() {
-    const page = el("div", "account");
-    if (account.signed()) {
-      page.append(el("p", "", `You are signed in as ${account.name}. Your character, flag, Campaign and everything you earn are saved in your account.`), button("Sign out", "red", async () => { await net.signOut(); account.leave(); show(); }));
-    } else if (!account.online) page.append(el("p", "", "This site has no game server yet, so there are no accounts here. You can play alone, and this browser remembers what you earn."));
-    else {
-      const field = (label, type, auto) => { const i = el("input"); i.type = type; i.maxLength = type === "password" ? 100 : 16; i.autocomplete = auto; return [el("label", "", label, i), i]; };
-      const [a, name] = field("Name", "text", "username"), [b, pass] = field("Password", "password", "current-password"), error = el("p", "error", ""), form = el("form", "", a, b);
-      const go = (path) => async () => {
-        error.textContent = "One moment…";
-        try { const { profile } = await net.ask(path, { name: name.value, pass: pass.value, ...(path === "signup" && { look: me.look, flag: me.flag }) }); account.take(profile); audio.play("upgrade"); show(); } catch (e) { error.textContent = e.message; audio.play("no"); }
-      };
-      form.addEventListener("submit", (e) => { e.preventDefault(); go("login")(); });
-      form.append(el("p", "hint", "Choose a password that you do not use anywhere else. There is no way to get it back, so remember it well."), error, el("div", "row", Object.assign(button("Sign in", "", () => {}), { type: "submit" }), button("New account", "blue", go("signup"))));
-      page.append(form);
-    }
+    const page = el("div", "account one"), error = el("p", "error", ""), kind = net.site.state.kind;
+    if (account.signed()) page.append(el("p", "", `You are signed in as ${account.name}. Your character, flag, Campaign and everything you earn are kept in your account, so you can go on with them on another computer.`),
+      el("div", "row", button("My account", "blue", () => { window.top.location.href = "/#account"; }), button("Sign out", "red", async () => { error.textContent = "One moment…"; try { await account.signOut(); show(); } catch (e) { error.textContent = `${e.message} You are still signed in.`; } })), error);
+    else if (kind === "error") page.append(el("p", "", "Your account cannot be reached now."), button("Try again", "", async () => { await account.check(); show(); }));
+    else page.append(el("p", "", "You play as a guest. This browser remembers what you do, but only this browser. With an account you can go on anywhere, and your friends see your name."), el("p", "", "One account works for the whole website."), el("div", "row", button("Sign in or make an account", "", () => net.signIn())));
     return page;
   }
   let back = () => {};
-  function show(done) {
-    if (done) back = done;
-    const tabs = el("div", "pick", ...Object.entries({ look: "Character", flag: "Flag", own: "Profile", ...(net.ACCOUNTS && { account: "Account" }) }).map(([id, name]) => button(name, tab === id ? "gold" : "blue", () => { tab = id; audio.play("click"); show(); })));
+  function show(done, first) {
+    if (done) back = done; if (first) tab = first;
+    const tabs = el("div", "pick", ...Object.entries({ look: "Character", flag: "Flag", own: "Profile", ...(net.site.state.kind !== "none" && { account: "Account" }) }).map(([id, name]) => button(name, tab === id ? "gold" : "blue", () => { tab = id; audio.play("click"); show(); })));
     ui.modal("You", [tabs, { look: lookPage, flag: flagPage, own, account: accountPage }[tab]()], [["Done", "", back]]);
     document.querySelector("#modal .sheet").classList.add("wide");
   }

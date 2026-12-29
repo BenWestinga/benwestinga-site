@@ -726,7 +726,7 @@ function updateMob(S, m, dt) {
   if (t.ranged && seen && !decoy && d < t.ranged.keep) {
     speed = d < t.ranged.keep * .55 ? -speed * .6 : 0;
     if (m.act <= 0) {
-      m.act = t.ranged.cd; m.bite = .25;
+      m.act = t.ranged.cd * (S.sea ? 1.25 : 1); m.bite = .25;
       const n = t.ranged.fan || 1, a = Math.atan2(dy, dx);
       for (let i = 0; i < n; i++) { const b = a + (i - (n - 1) / 2) * .3; S.shots.push({ id: S.nextId++, kind: t.ranged.shot || (m.type === "skeleton" ? "arrow" : "ink"), x: m.x, y: m.y, vx: Math.cos(b) * t.ranged.speed, vy: Math.sin(b) * t.ranged.speed, dmg: m.dmg, life: 60, from: m.id }); }
     }
@@ -749,7 +749,7 @@ function swimmer(S, m, t, seen, dt) {
   const go = near(1) ? -1.4 : near(2) || d < 3 ? 0 : 1; m.x += (ux * go - uy * side * .45) * v; m.y += (uy * go + ux * side * .45) * v; m.z = -.12;
   if (!seen) return; const aim = Math.atan2(seen.y - m.y, seen.x - m.x), far = dist(seen, m); m.angle = Math.atan2(seen.x - m.x, seen.y - m.y);
   if (m.act > 0 || far > t.ranged.keep) return;
-  m.act = t.ranged.cd; m.bite = .25;
+  m.act = t.ranged.cd * (S.sea ? 1.25 : 1); m.bite = .25;
   if (t.ranged.lob) return fall(S, seen.x, seen.y, 1.3, 1.25, m.dmg);
   const n = t.ranged.fan || 1; for (let i = 0; i < n; i++) shoot(S, m, aim + (i - (n - 1) / 2) * .22, t.ranged.speed, t.ranged.shot);
 }
@@ -836,7 +836,7 @@ function updateShots(S, dt) {
     } else {
       const wall = blockAt(S, s.x, s.y), p = alive(S).find((q) => dist(s, q) < .42);
       if (wall && defOf(wall).solid) { hurtBlock(S, wall, s.dmg / 2); s.life = 0; }
-      else if (p) { hurtPlayer(S, p, s.dmg, S.mobs.find((m) => m.id === s.from)); s.life = 0; }
+      else if (p) { hurtPlayer(S, p, s.dmg * Math.max(.4, 1 - (60 - s.life) * .3), S.mobs.find((m) => m.id === s.from)); s.life = 0; }
     }
   }
 }

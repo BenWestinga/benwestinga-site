@@ -3,3 +3,9 @@ compose.yml.bak
 deploy.sh
 hooks/
 games/blue-dot/server/scores.json
+# Local databases, copies and logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env

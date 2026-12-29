@@ -1,32 +1,19 @@
-// The connection with the server: accounts, progress and playing with someone else.
-const API = "/api/wreck/";
-// Accounts will belong to the whole website, not to this game. Until then everybody plays as a guest and this browser remembers everything.
-export const ACCOUNTS = false;
-let token = null;
-try { if (ACCOUNTS) token = localStorage.getItem("wreck-and-roll.token"); else for (const k of Object.keys(localStorage)) if (k === "wreck-and-roll.token" || /^wreck-and-roll\.save\.(?!-\.)/.test(k)) localStorage.removeItem(k); } catch { /* storage blocked */ }
-const keep = (t) => { token = t; try { if (t) localStorage.setItem("wreck-and-roll.token", t); else localStorage.removeItem("wreck-and-roll.token"); } catch { /* storage blocked */ } };
-
-export async function ask(path, body, leaving = false) { // leaving: the page closes, so nobody waits for the answer
-  let reply, data;
-  try {
-    reply = await fetch(API + path, { method: body ? "POST" : "GET", headers: { ...(body && { "Content-Type": "application/json" }), ...(token && { Authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body), keepalive: leaving, signal: AbortSignal.timeout(8000) });
-    data = await reply.json();
-  } catch { throw new Error("The game server is not reachable"); } // also when this site has no game server
-  if (!reply.ok) { if (reply.status === 401 && token && path !== "login") keep(null); throw Object.assign(new Error(data.error || "Something went wrong"), { status: reply.status }); }
-  if (data.token) keep(data.token);
-  return data;
-}
-export const signedIn = () => !!token;
-export const online = () => ask("status").then((r) => r.ok === true, () => false);
-export async function signOut() { try { await ask("logout", {}); } catch { /* forget it here anyway */ } keep(null); }
+// The connection with the server: progress, best players and playing with others. Who you are is up to the website, see assets/site/session.js.
+import { createSession } from "../../assets/site/session.js";
+export const site = createSession();
+// leaving: the page closes, so nobody waits for the answer
+export const ask = (path, body, leaving = false) => site.api(body ? "POST" : "GET", `wreck/${path}`, body, { leaving, timeout: 8000 });
+export const online = () => site.state.kind === "none" ? Promise.resolve(false) : ask("status").then((r) => r.ok === true, () => false);
+// Signing in happens on the homepage. aside: in a new tab, so a game that is still going on here is not lost.
+export function signIn(aside) { if (aside) window.open("/#inloggen/terug", "_blank"); else window.top.location.href = "/#inloggen/wreck-and-roll"; }
 
 // One room with two seats. on: room, peer, gone, here, left, lost, back, closed, error, progress, message
 export function connect(on) {
   let socket, seat = null, joined = false, over = false, lostAt = 0, timer;
   const call = (name, ...args) => on[name]?.(...args);
   function open(first) {
-    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${API}ws`);
-    socket.onopen = () => { if (token) control({ t: "hello", token }); control(seat ? { t: "back", ...seat } : first); };
+    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/wreck/ws`);
+    socket.onopen = () => { if (site.state.contextId) control({ t: "hello", context: site.state.contextId }); control(seat ? { t: "back", ...seat } : first); };
     socket.onmessage = ({ data }) => {
       if (data[0] === ">" || data[0] === "~") return call("message", JSON.parse(data.slice(1)));
       const m = JSON.parse(data);

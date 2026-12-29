@@ -96,7 +96,8 @@ export function createHub(ui, audio, account, profile) {
     place.box.classList.add("ranks"); place.detail.remove(); const say = (t) => place.list.replaceChildren(el("p", "empty", t));
     say("One moment…");
     let r; try { r = await net.ask(`board?name=${list}`); } catch (e) { return say(e.message); } if (!place.list.isConnected) return;
-    if (!r.rows.length) return say("Nobody yet. Will you be the first?");
+    const join = r.listed === null ? null : el("div", "join", el("p", "", r.listed ? "Others can see you on these lists." : "You are not on these lists. Nobody can see your name or profile here."), button(r.listed ? "Take me off" : "Put me on the lists", `tiny ${r.listed ? "blue" : ""}`, async () => { audio.play("click"); try { await account.list(!r.listed); ranks(); } catch (e) { say(e.message); } }));
+    if (join) place.box.append(join); if (!r.rows.length) return say("Nobody yet. Will you be the first?");
     const row = (x, mine) => el("div", `rank${x.place < 4 ? ` top${x.place}` : ""}${mine ? " mine" : ""}`, el("em", "", String(x.place)), plate(x, () => { audio.play("click"); player(x.name, () => ranks()); }), el("strong", "", x.value.toLocaleString("en"), el("small", "", BOARDS[list].what)));
     place.list.replaceChildren(...r.rows.map((x) => row(x, x.place === r.me?.place)), el("p", "empty", `${r.players} ${r.players === 1 ? "player" : "players"}. Same score? Whoever got there first is higher.${list === "campaign" ? " Points are for chapters, bosses, quests, secrets, places and ship parts, not for playing longer." : ""}`));
     if (r.me && r.me.place > 100) place.box.append(el("div", "me-row", row(r.me, true)));
@@ -120,7 +121,7 @@ export function createHub(ui, audio, account, profile) {
   function own() {
     const box = el("div", "player"), hiding = el("div", "tools", ...Object.entries(PARTS).map(([id, name]) => { const b = button("", "tiny", () => { account.hiding(id); show(); }), show = () => { const off = account.hide.includes(id); b.className = `tiny ${off ? "red" : ""}`; b.textContent = `${name}: ${off ? "hidden" : "shown"}`; }; show(); return b; }));
     const { lvl, xp, need } = account.level(); box.append(plate({ ...profile.face(), lvl }), meter(xp, need), el("p", "", `${account.p.games} games, ${hours(account.p.best.time)} played. Best Endless night: ${account.p.best.endless}. Campaign: ${account.p.best.chapters} of 10 chapters.`));
-    if (account.signed()) box.append(el("p", "", "What others see on your profile. Your password is never shown."), hiding, button("See it like others do", "blue", () => player(account.name, () => profile.show()))); else box.append(el("p", "", "Without an account nobody else can see this."));
+    if (account.signed()) box.append(el("p", "", account.listed ? "You are on the lists of best players. This is what others see of you." : "Nobody can see your profile, because you are not on the lists of best players. If you go on them, others see this."), hiding, button("See it like others do", "blue", () => player(account.name, () => profile.show()))); else box.append(el("p", "", "Without an account nobody else can see this."));
     return box;
   }
   return { collection, ranks, player, own, plate, portrait, nameOfPlayer };
