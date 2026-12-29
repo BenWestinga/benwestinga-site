@@ -123,6 +123,7 @@ const SHAPES = {
   dome: ([x, y = x, z = x]) => new T.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2).scale(x, y, z),
   cyl: ([top, bottom, h, sides = 14]) => new T.CylinderGeometry(top, bottom, h, sides),
   cone: ([r, h, sides = 10]) => new T.ConeGeometry(r, h, sides),
+  leaf: ([w, h, l]) => new T.SphereGeometry(1, 6, 4).scale(w, h, l), stone: ([x, y = x, z = x]) => new T.SphereGeometry(1, 7, 5).scale(x, y, z),
   cap: ([r, len]) => new T.CapsuleGeometry(r, len, 4, 10),
   ring: ([r, tube]) => new T.TorusGeometry(r, tube, 6, 18),
 };
@@ -133,7 +134,7 @@ function mergeParts(parts, uvScale = 1) {
   const pos = [], nor = [], col = [], uv = [];
   for (const [kind, size, at = [0, 0, 0], rot = [0, 0, 0], color = "#ffffff"] of parts) {
     let g = SHAPES[kind](size);
-    helper.position.set(...at); helper.rotation.set(...rot); helper.updateMatrix();
+    helper.position.set(...at); helper.rotation.set(rot[0], rot[1], rot[2], rot[3] || "XYZ"); helper.updateMatrix(); // YXZ: first the direction, then up or down
     g.applyMatrix4(helper.matrix);
     if (g.index) g = g.toNonIndexed();
     tint.set(color);

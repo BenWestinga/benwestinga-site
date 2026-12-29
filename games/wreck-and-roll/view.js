@@ -42,7 +42,7 @@ const waterShader = {
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `${WAVES}
-    uniform float time, sunPower, heading; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; uniform vec2 drift, span; uniform vec4 haze, isle[6]; uniform int isles; varying vec3 world;
+    uniform float time, sunPower, heading; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; uniform vec2 drift, span; uniform vec4 haze, isle[6]; uniform vec3 room, mist; uniform int isles; varying vec3 world;
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
@@ -51,12 +51,12 @@ const waterShader = {
     void main() {
       mat2 turned = mat2(cos(heading), sin(heading), -sin(heading), cos(heading)); // the raft turns, so the sea turns the other way
       vec2 here = world.xz, p = turned * (here - 4.5) + 4.5 + drift; // the pattern of the waves belongs to the sea, not to the raft
-      float shore = 0.0, shoal = 0.0, reef = 0.0;
+      float shore = 0.0, shoal = 0.0, reef = 0.0, coast = 99.0;
       for (int i = 0; i < 6; i++) { // shallow water and foam around islands
         if (i >= isles) break;
         vec2 d = here - isle[i].xy; float l = length(d), r = isle[i].z, s = isle[i].w; if (l > r * 1.25 + 6.0) continue;
         bool low = s > 50.0; if (low) s -= 100.0; vec2 b = turned * d; float a = atan(b.y, b.x), k = l - r * (1.0 + 0.13 * sin(a * 3.0 + s) + 0.08 * sin(a * 5.0 + s * 2.3));
-        if (low) reef = max(reef, smoothstep(1.2, -1.2, k)); else shore = max(shore, smoothstep(0.75, -0.15, k));
+        if (low) reef = max(reef, smoothstep(1.2, -1.2, k)); else { k -= r * 0.07; coast = min(coast, k); shore = max(shore, smoothstep(0.75, -0.15, k)); }
         shoal = max(shoal, smoothstep(5.0, -0.5, k));
       }
       float far = length(cameraPosition - world), detail = 1.0 / (1.0 + far * far * 0.0009);
@@ -86,13 +86,20 @@ const waterShader = {
       color += shallow * smoothstep(0.09, 0.0, web) * 0.16 * detail;
       float wash = max(near, shore * 0.85) + (soft(p * 2.2 + time * 0.3) - 0.5) * 0.6 + sin(time * 1.3 + p.x * 0.7 + p.y) * 0.05;
       float foam = smoothstep(0.3, 0.46, wash) * (0.35 + 0.65 * smoothstep(0.38, 0.6, soft(p * 4.5 - time * 0.25)));
+      // Waves that roll onto the beach: they get higher near the sand, break, and run up.
+      float roll = sin(coast * 2.1 + time * 1.15 + soft(p * 0.45) * 5.0), near3 = smoothstep(5.5, 0.6, coast) * smoothstep(-0.9, 0.0, coast);
+      foam = max(foam, smoothstep(0.8, 0.98, roll) * near3 * (0.45 + 0.55 * smoothstep(0.35, 0.6, soft(p * 3.8 + time * 0.2))));
+      color += shallow * smoothstep(0.2, 0.75, roll) * near3 * 0.22;
+      float lace = smoothstep(0.35 + 0.25 * sin(time * 0.9 + soft(p * 0.6) * 6.0), 0.0, abs(coast)) * smoothstep(0.4, 0.62, soft(p * 5.2 - time * 0.15)); foam = max(foam, lace * 0.9);
       float caps = smoothstep(0.105, 0.17, height) * smoothstep(0.5, 0.68, soft(p * 3.4 + time * 0.3)) * detail;
       vec3 white = mix(low, vec3(1.0), 0.5) * (0.35 + 0.2 * sunPower);
       color = mix(color, white, clamp(foam * 0.75 + caps * 0.5, 0.0, 0.85));
       color += lamp * 0.35 / (1.0 + dot(here - lampPos.xz, here - lampPos.xz) * 0.35) * (0.3 + fresnel);
       color = mix(color, low, smoothstep(45.0, 150.0, far));
       color = mix(color, haze.rgb, min(1.0, haze.a * 3.0) * smoothstep(span.x, span.y, far));
-      gl_FragColor = vec4(color, 1.0);
+      if (room.z > 0.0) { vec2 b = abs(turned * (here - room.xy)); float o = max(b.x, b.y) - room.z; color = mix(color, mist, smoothstep(0.0, 7.0, o + (soft(p * 0.5 + time * 0.05) - 0.5) * 5.0) * 0.92); }
+      float clear = coast > 90.0 ? 1.0 : max(smoothstep(-0.2, 4.2, coast + (soft(p * 0.8) - 0.5) * 0.8) * 0.55 + 0.45, clamp(foam, 0.0, 1.0)); clear *= smoothstep(-1.4, -0.35, coast); // near the beach you see the sand through the water
+      gl_FragColor = vec4(color, clear);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -150,7 +157,7 @@ export function createView(canvas, overlay) {
   const sun = new T.DirectionalLight("#fff", 3), hemi = new T.HemisphereLight("#fff", "#888", 1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-  Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
+  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 70 });
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
   scene.add(sun, sun.target, hemi);
   const lamps = Array.from({ length: 5 }, () => { const l = new T.PointLight("#ffb060", 0, 6, 1.6); scene.add(l); return l; });
@@ -159,8 +166,8 @@ export function createView(canvas, overlay) {
   const MASK = 192, maskData = new Uint8Array(MASK * MASK), mask = new T.DataTexture(maskData, MASK, MASK, T.RedFormat);
   mask.magFilter = mask.minFilter = T.LinearFilter;
   const shared = Object.fromEntries(["sun", "deep", "shallow", "top", "low", "lamp"].map((k) => [k, { value: new T.Color() }]));
-  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() }, drift: { value: new T.Vector2() }, heading: { value: 0 }, span: { value: new T.Vector2(1, 100) }, haze: { value: new T.Vector4() }, isles: { value: 0 }, isle: { value: Array.from({ length: 6 }, () => new T.Vector4()) } });
-  const water = new T.Mesh(new T.PlaneGeometry(320, 320, 160, 160).rotateX(-Math.PI / 2), new T.ShaderMaterial({ ...waterShader, uniforms: shared }));
+  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() }, drift: { value: new T.Vector2() }, room: { value: new T.Vector3() }, mist: { value: new T.Color() }, heading: { value: 0 }, span: { value: new T.Vector2(1, 100) }, haze: { value: new T.Vector4() }, isles: { value: 0 }, isle: { value: Array.from({ length: 6 }, () => new T.Vector4()) } });
+  const water = new T.Mesh(new T.PlaneGeometry(320, 320, 160, 160).rotateX(-Math.PI / 2), new T.ShaderMaterial({ ...waterShader, uniforms: shared, transparent: true }));
   water.position.set(CENTER, -.42, CENTER); water.frustumCulled = false;
   const sky = new T.Mesh(new T.SphereGeometry(200, 32, 20), new T.ShaderMaterial({ ...skyShader, uniforms: shared, side: T.BackSide, depthWrite: false }));
   scene.add(water, sky);
@@ -444,6 +451,7 @@ machine(e) {
     // The moon hangs behind the raft, so you can see it mirrored in the water.
     return night ? dir.set(-.5 * Math.cos(a), .56 + .16 * Math.sin(a), -.62).normalize() : dir.set(-Math.cos(a), .3 + Math.sin(a) * .95, .4).normalize();
   }
+  const side = new T.Vector3(), high = new T.Vector3();
   const lampColor = (i) => LIGHTS[styles[i]?.light]?.[1] || "#ffd9a0";
   function light(dt) {
     const clock = Math.min(1, Math.max(0, 1 - S.left / S.long));
@@ -461,16 +469,19 @@ machine(e) {
     shared.sunPower.value = now.power; shared.time.value = time; shared.moon.value = night ? 1 : 0;
     shared.stars.value = Math.max(0, Math.min(1, Math.min(hour - 1, 2 - hour) * 14));
     const body = shared.body.value, dir = shared.sunDir.value;
-    skyPath(hour, dir); body.copy(dir);
+    skyPath(hour, dir); if (S.sea && !menu) { const c = Math.cos(S.sea.a), n = Math.sin(S.sea.a), { x, z } = dir; dir.x = x * c + z * n; dir.z = z * c - x * n; } // the sun stays where it is when the raft turns
+    body.copy(dir);
     if (menu) { // low above the horizon, passing behind the name of the game
       const x = -1 + 2 * (hour % 1), way = Math.PI - (.3 + Math.sin(orbit) * .3) + x * -.36; // relative to where the camera looks
       body.set(-Math.sin(way), .115 - x * x * .1, Math.cos(way)).normalize(); dir.z = .5; dir.normalize();
     }
     sun.color.copy(now.sun); sun.intensity = now.power * (night ? 1 : 1.3);
-    sun.target.position.set(focus.x, 0, focus.z); sun.position.copy(dir).multiplyScalar(28).add(sun.target.position);
+    // The shadow picture moves in whole dots, or the edges of all shadows would shiver while you move.
+    const dot = 30 / sun.shadow.mapSize.x; side.set(0, 1, 0).cross(dir).normalize(); high.copy(dir).cross(side); const u = Math.round((focus.x * side.x + focus.z * side.z) / dot) * dot, v = Math.round((focus.x * high.x + focus.z * high.z) / dot) * dot, w = focus.x * dir.x + focus.z * dir.z;
+    sun.target.position.set(0, 0, 0).addScaledVector(side, u).addScaledVector(high, v).addScaledVector(dir, w); sun.position.copy(dir).multiplyScalar(32).add(sun.target.position);
     hemi.color.copy(now.sky); hemi.groundColor.copy(now.ground); hemi.intensity = now.hemi * (night ? 1 : .62);
     scene.environmentIntensity = mix(.3, .16, k); renderer.toneMappingExposure = 1.02;
-    clouds.material.uniforms.strength.value = night ? .1 : .3 * Math.min(1, now.power / 2.5);
+    clouds.visible = !S.sea || menu; clouds.material.uniforms.strength.value = night ? .1 : .3 * Math.min(1, now.power / 2.5);
     const p = P, spots = [...S.blocks.values()].filter((b) => defOf(b).light).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
     lamps.forEach((l, i) => {
       if (!i) { l.position.set(p.x, 1.7, p.y + .3); l.color.set(lampColor(p.id)); l.intensity = 5 * k; l.distance = 7; return; }

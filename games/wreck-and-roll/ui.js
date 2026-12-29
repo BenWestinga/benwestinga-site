@@ -1,7 +1,9 @@
 // The bag, crafting, stations and everything else made of buttons.
 import { ITEMS, BLOCKS, GEAR, RECIPES, UPGRADES, RULES, MONSTERS, GOALS, kindOf } from "./data.js";
 import * as Sim from "./sim.js";
-import { NIGHTS, ZONES } from "./world.js";
+import { NIGHTS } from "./world.js";
+import { LEVELS } from "./levels.js";
+import { still } from "./campaign.js";
 import { RARITY } from "./blueprints.js";
 
 const $ = (id) => document.getElementById(id);
@@ -217,17 +219,18 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
     const lvl = $("level"); if (lvl.textContent !== String(S.lvl)) { lvl.textContent = S.lvl; lvl.classList.remove("bump"); void lvl.offsetWidth; lvl.classList.add("bump"); }
     document.body.classList.toggle("night", !S.day); document.body.classList.toggle("soon", S.left < 6);
     document.body.classList.toggle("low-health", p.hp < RULES.safeHp && !S.over && !document.body.classList.contains("in-menu"));
-    setText(document.querySelector("#phase b"), S.day ? S.night || S.sea ? `Day ${S.night + (S.sea ? 1 : 0)}` : "Get ready" : `Night ${S.night}`);
+    const quiet = S.sea && still(S); $("phase").hidden = quiet; // on an island nobody hurries you
+    setText(document.querySelector("#phase b"), S.sea ? S.day ? "Get ready" : LEVELS[S.sea.level].nights > 1 ? `Night ${S.sea.survived + 1} of ${LEVELS[S.sea.level].nights}` : "Night" : S.day ? S.night ? `Day ${S.night}` : "Get ready" : `Night ${S.night}`);
     // How long this lasts, and in the Campaign what tonight will be like.
-    const secs = Math.ceil(S.left), info = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}${S.sea ? S.sea.fight ? " · stopped" : S.sea.night !== "calm" ? ` · ${NIGHTS[S.sea.night].name}` : "" : ""}`; setText($("time"), info);
+    const secs = Math.ceil(S.left), info = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}${S.sea ? S.sea.night !== "calm" ? ` · ${NIGHTS[S.sea.night].name}` : "" : ""}`; setText($("time"), info);
     const left = S.left / S.long, gone = Math.max(0, Math.min(1, 1 - left)); set("#clock i", left);
     $("orb").style.transform = `translate(${gone * 58}px, ${-Math.sin((.08 + gone * .84) * Math.PI) * 17}px)`; $("sky").dataset.part = !S.day ? "night" : gone < .2 && S.night ? "morning" : gone > .75 ? "evening" : "day";
     const team = S.players.filter((q) => !q.away), waitingFor = team.find((q) => !q.ready);
-    $("ready").hidden = !S.day || S.over || p.down || !!S.sea?.fight || p.steer; $("ready").classList.toggle("gold", !p.ready);
+    $("ready").hidden = !S.day || S.over || p.down || quiet || p.steer; $("ready").classList.toggle("gold", !p.ready);
     setText($("ready"), p.ready && waitingFor ? `Waiting for ${waitingFor.name || "your friend"}…` : `Start the night${touch ? "" : ` (${api.key("ready")})`}`);
     if (S.sea) { const [head, text] = api.sea().tracker(S); $("goal").hidden = p.down; setText($("goal").firstElementChild, head); setText($("goal").lastElementChild, text); }
     else { $("goal").hidden = S.goal >= GOALS.length || p.down; setText($("goal").firstElementChild, "Next"); if (S.goal < GOALS.length) setText($("goal").lastElementChild, GOALS[S.goal][1]); }
-    $("mini").hidden = !S.sea; if (S.sea && tick % 12 === 0) { api.sea().chart.mini($("minimap"), S); setText($("zone"), ZONES[S.sea.zone].name); } tick++;
+    $("mini").hidden = !S.sea; if (S.sea && tick % 12 === 0) { api.sea().mini($("minimap"), S); setText($("zone"), LEVELS[S.sea.level].name); } tick++;
     $("asleep").hidden = !p.down || S.over;
     const boss = S.mobs.find((m) => MONSTERS[m.type].boss); $("boss").hidden = !boss;
     if (boss) { setText(document.querySelector("#boss b"), boss.name); set("#boss i", boss.hp / boss.max); }

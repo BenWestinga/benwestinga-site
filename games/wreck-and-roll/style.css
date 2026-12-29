@@ -354,3 +354,30 @@ p.drawing { color: #1d6fae; } .cell.drawing { box-shadow: inset 0 -4px 0 #a07f4a
 #panel .answer.on, #panel .answer:hover { background: #ffdf7a; border-color: var(--gold-dark); } #panel .answer:disabled { opacity: .5; }
 .touch .answer kbd { display: none; } .touch .answer { padding-left: 14px !important; }
 @media (max-width: 760px), (max-height: 480px) { #panel.talk { left: 6px; right: 6px; bottom: 6px; width: auto; transform: none; max-height: 78vh; } }
+
+/* ---------- The map of the Campaign ---------- */
+#map-screen { position: fixed; inset: 0; z-index: 16; background: #0a5476; }
+#map-screen > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#map-screen header, #map-screen footer, #map-screen .tools, #map-screen aside { position: absolute; zoom: var(--ui); }
+#map-screen header { left: 18px; top: 14px; color: #fff; text-shadow: 0 0 6px #000, 0 2px 0 #000; pointer-events: none; } #map-screen header b { display: block; font-size: 30px; line-height: 1.1; } #map-screen header span { font-size: 16px; }
+#map-screen footer { left: 18px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 10px; } #map-screen .tools { right: 18px; bottom: 18px; display: flex; gap: 10px; }
+#map-screen aside.sheet { right: 18px; top: 18px; width: 290px; max-height: calc(100vh / var(--ui) - 110px); padding: 14px 18px 18px; overflow: hidden auto; display: grid; gap: 8px; justify-items: center; text-align: center; margin: 0; animation: none; }
+#map-screen aside h2 { margin: 0; font-size: 23px; line-height: 1.1; } #map-screen aside p { margin: 0; font-size: 15px; } #map-screen .where { opacity: .75; }
+.hero canvas { width: 140px; height: 140px; margin: -6px 0; filter: drop-shadow(0 6px 5px #0005); } #map-screen aside button { width: 100%; }
+.stars { display: flex; justify-content: center; gap: 6px; } .stars i { font-style: normal; font-size: 34px; line-height: 1; color: #6b5a48; -webkit-text-stroke: 1.5px var(--ink); } .stars i.on { color: var(--gold); text-shadow: 0 3px 0 #0004; }
+.sheet > .stars i { font-size: 74px; } .sheet > .stars i.on { animation: starIn .5s backwards; } .sheet > .stars i:nth-child(2) { animation-delay: .25s; } .sheet > .stars i:nth-child(3) { animation-delay: .5s; } @keyframes starIn { from { transform: scale(3) rotate(-40deg); opacity: 0; } }
+.how { display: grid; gap: 2px; font-size: 14px; } .how span { opacity: .6; } .how .on { opacity: 1; color: #2c6a10; } .todo { font-size: 17px; font-weight: 800; } .who { display: flex; flex-wrap: wrap; justify-content: center; } .who canvas { width: 54px; height: 54px; }
+.need { display: flex; align-items: center; gap: 8px; padding: 6px 10px; text-align: left; background: #0002; border-radius: 12px; } .need canvas { width: 66px; height: 66px; flex: none; } .need b { display: block; } .need span { font-size: 13px; }
+
+/* ---------- Loading the Campaign ---------- */
+.voyage { margin: auto; width: min(1060px, 100%); display: grid; gap: 14px; justify-items: center; color: #fff; text-align: center; zoom: var(--ui); text-shadow: 0 2px 0 #000a; } #before:has(.voyage) { background: radial-gradient(#0b3550d0, #05121df5); }
+.voyage h1 { margin: 0; font-size: 46px; line-height: 1; color: var(--gold); } .voyage header p { margin: 6px 0 0; font-size: 18px; }
+.slides { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; width: 100%; } .slide { padding: 8px 8px 12px; background: #ffffff12; border: 3px solid #ffffff20; border-radius: 18px; transition: transform .4s, background .4s, border-color .4s; } .slide.on { transform: scale(1.09); background: #ffffff2c; border-color: var(--gold); z-index: 1; }
+.slide canvas { width: 100%; max-width: 140px; aspect-ratio: 1; } .slide b { display: block; font-size: 17px; line-height: 1.15; } .slide p { margin: 4px 0 0; font-size: 13.5px; font-weight: 600; }
+.keycaps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; } .keycaps div { display: flex; align-items: center; gap: 7px; font-size: 15px; } .keycaps kbd { font-size: 16px; padding: 4px 11px; }
+.voyage .tip { margin: 0; min-height: 24px; font-size: 18px; color: #ffe9ae; } .voyage .load { width: min(560px, 90%); } .voyage .load small { color: #fff; }
+@media (max-width: 760px), (max-height: 480px) {
+    .slides { grid-template-columns: repeat(3, 1fr); gap: 6px; } .slide p { display: none; } .slide canvas { max-width: 74px; } .slide b { font-size: 12px; } .voyage { gap: 9px; } .voyage h1 { font-size: 32px; } .voyage header p { font-size: 14px; } .keycaps div { font-size: 12px; } .voyage .tip { font-size: 14px; }
+    #map-screen aside.sheet { left: 8px; right: 8px; top: auto; bottom: 66px; width: auto; max-height: 44vh; padding: 8px 12px 12px; gap: 5px; } .hero { display: none; } #map-screen footer { left: 8px; bottom: 10px; gap: 6px; } #map-screen footer button { padding: 6px 10px; min-height: 40px; font-size: 13px; } #map-screen .tools { right: 8px; bottom: auto; top: 10px; } #map-screen header b { font-size: 21px; }
+}
+@media (max-height: 480px) { #map-screen aside.sheet { left: auto; width: 250px; bottom: 60px; top: 60px; max-height: none; } }

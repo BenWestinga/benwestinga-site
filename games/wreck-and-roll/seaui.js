@@ -1,13 +1,13 @@
 // Everything you read and press in the Campaign: people, trading, quests, ship parts, the bounty board and the map.
 import { ITEMS, MONSTERS, BLOCKS } from "./data.js";
-import { PARTS, PLACES, QUESTS, MAIN, NIGHTS, EVENTS, KEYS, RELICS, ZONES } from "./world.js";
+import { PARTS, PLACES, QUESTS, MAIN, EVENTS, KEYS, RELICS, SNAGS } from "./world.js";
+import { LEVELS } from "./levels.js";
 import * as Sea from "./campaign.js";
 import * as Sim from "./sim.js";
-import { createChart } from "./chart.js";
 
 export const SKIES = { clear: "Clear sky", rain: "Rain: plants grow faster", wind: "Strong wind: you sail faster" };
 export function createSeaUi(ui, api) {
-  const { el, button, pic, costOf } = ui, chart = createChart(ui, api.act);
+  const { el, button, pic, costOf } = ui;
   const goods = (o) => el("div", "goods", ...Object.entries(o).map(([id, n]) => { const s = el("span", "", pic(id), `${n} ${ITEMS[id].name}`); return s; }));
   const doing = (text, cls, on, run) => { const b = button(text, cls, () => { run(); ui.render(); }); b.disabled = !on; return b; };
   function meter(id) { // how far you are with a quest
@@ -56,9 +56,10 @@ export function createSeaUi(ui, api) {
   const pages = {
     talk: () => [el("p", "said", chat.said), ...STEPS[chat.step](chat.t)],
     machine(t) { const S = api.game(), ok = Sim.canPay(S, t.cost); return [el("p", "said", t.look === "spire" ? "It is cold and dark. It seems to be thirsty." : "It does not work. It needs parts."), costOf(t.cost), answers([["Use these", () => { api.act("touch", t.id, 1); ui.close(); }, ok], ["Leave it", () => ui.close()]])]; },
-    altar(t) { const m = MONSTERS[t.boss]; return [el("p", "said", `Something is waiting here: ${m.name}. When you start this fight, the clock stops until it is over. Eat first, and know the way back to your raft.`), answers([["Wake it up", () => { api.act("touch", t.id, 1); ui.close(); }], ["Not now", () => ui.close()]])]; },
+    snag(t) { const S = api.game(), n = SNAGS[t.look], can = [...n.items.filter((id) => S.items[id] > 0), ...n.gear.filter((id) => S.gear[id])]; return [el("p", "said", n.text), el("div", "goods", ...(can.length ? can : [n.items[0]]).map((id) => el("span", "", pic(id), ITEMS[id].name))), answers([[can.length ? n.act : `You need a ${ITEMS[n.items[0]].name}`, () => { api.act("touch", t.id, 1); ui.close(); }, can.length > 0], ["Leave it", () => ui.close()]])]; },
+    altar(t) { const m = MONSTERS[t.boss]; return [el("p", "said", `Something is waiting here: ${m.name}. Eat first, and know the way back to your raft.`), answers([["Wake it up", () => { api.act("touch", t.id, 1); ui.close(); }], ["Not now", () => ui.close()]])]; },
     board() {
-      const S = api.game(), b = S.sea.bounty, leave = ["Walk on", () => ui.close()]; if (!b) return [el("p", "said", "Nothing today. Come back tomorrow."), answers([leave])];
+      const S = api.game(), b = S.sea.bounty, leave = ["Walk on", () => ui.close()]; if (!b) return [el("p", "said", "Nothing today. Come back later."), answers([leave])];
       const done = b.have >= b.n, bar = el("div", "meter", el("i"), el("span", "", `${b.have}/${b.n}`)); bar.firstChild.style.width = `${b.have / b.n * 100}%`;
       return [el("p", "said", b.paid ? "Thank you! A new note will hang here in a few days." : `Wanted: ${b.n} times ${MONSTERS[b.who].name}. By day or by night, everywhere.`), pic(`mob:${b.who}:normal`), bar, answers([...(b.paid ? [] : [["Collect the reward", () => { api.act("bounty"); ui.render(); }, done]]), leave])];
     },
@@ -66,18 +67,18 @@ export function createSeaUi(ui, api) {
   };
   const sign = () => { const S = api.game(), s = S.sea; return JSON.stringify([S.items, s.quests, s.sold, s.parts, s.bounty, s.done, S.day, turns]); };
   return {
-    chart, answer,
+    mini: api.mini, answer,
     choose(d) { const n = replies.length; if (!n) return; for (let i = 0; i < n; i++) { at = (at + d + n) % n; if (replies[at][2] !== false) break; } document.querySelectorAll("#panel .answer").forEach((b, i) => b.classList.toggle("on", i === at)); },
     talk(id) {
       at = 0; if (id === "event") return ui.page("A ship in need", "ship:mast", pages.event, sign, "talk");
       const t = thing(id); if (!t) return;
       if (t.t === "board") return ui.page("Bounty board", "thing:note", pages.board, sign, "talk");
       if (t.t === "machine") return ui.page(t.name, `thing:${t.look || "machine"}`, () => pages.machine(t), sign, "talk");
+      if (t.t === "snag") return ui.page(SNAGS[t.look].name, `thing:${t.look}`, () => pages.snag(t), sign, "talk");
       if (t.t === "altar") return ui.page(t.name, "thing:altar", () => pages.altar(t), sign, "talk");
       chat = { t, step: "start", said: t.hi[met.has(id) ? 1 : 0] || t.hi[0] }; met.add(id); ui.page(t.name, `thing:${t.look}`, pages.talk, sign, "talk");
     },
     read(e) { at = 0; ui.page(e.title, "thing:note", () => [el("p", "said", e.text), answers([["OK", () => ui.close()]])], () => "", "talk"); },
-    map() { const S = api.game(); ui.page(`Map · ${ZONES[S.sea.zone].name}`, "ship:telescope", () => chart.page(S), () => "", "wide"); },
     // Two extra pages in your bag.
     ship() {
       const S = api.game(), here = Sim.near(S, api.me(), "table"), out = [el("p", "", here ? "Parts stay on your raft for the whole Campaign." : "Stand next to a Crafting Table to make these.")];
@@ -86,11 +87,11 @@ export function createSeaUi(ui, api) {
     },
     quests() {
       const S = api.game(), s = S.sea, main = MAIN.find((id) => s.quests[id] === 1), side = Object.keys(s.quests).filter((id) => QUESTS[id].kind !== "main" && s.quests[id] === 1), found = [...Object.keys(KEYS).filter((k) => s.flags[k]).map((k) => KEYS[k]), ...Object.keys(RELICS).filter((k) => s.flags[`relic.${k}`]).map((k) => RELICS[k][0])];
-      const e = s.event, tonight = NIGHTS[s.night], chapter = MAIN.filter((id) => s.quests[id] === 2).length;
+      const e = s.event, chapter = MAIN.filter((id) => s.quests[id] === 2).length;
       return [el("h3", "", main ? `Chapter ${chapter + 1} of ${MAIN.length}` : "The Campaign is finished. The sea is still yours."), ...(main ? [questCard(main)] : []), ...(side.length ? [el("h3", "", "Jobs for others"), ...side.map((id) => questCard(id))] : []),
-        el("h3", "", "Today"), el("p", "", `${SKIES[s.sky]}. ${tonight.name}${tonight.text ? `: ${tonight.text.toLowerCase()}` : ""}.`), ...(e ? [el("p", "", `${EVENTS[e.kind].name}${e.kind === "raid" ? ` on ${PLACES[e.place].name}` : ""}. It is on your map.`)] : []),
+        el("h3", "", "Today"), el("p", "", `${SKIES[s.sky]}.`), ...(e ? [el("p", "", `${EVENTS[e.kind].name}${e.kind === "raid" ? ` on ${PLACES[e.place].name}` : ""}.`)] : []),
         ...(s.bounty && !s.bounty.paid ? [el("p", "", `Bounty: ${MONSTERS[s.bounty.who].name} ${s.bounty.have}/${s.bounty.n}`)] : []), ...(found.length ? [el("h3", "", "Things you carry"), el("p", "", found.join(", "))] : [])];
     },
-    tracker(S) { const s = S.sea, id = MAIN.find((q) => s.quests[q] !== 2); if (!id) return ["Free", "The sea is yours"]; const g = Sea.goalOf(S, id).list[0], q = QUESTS[id]; return [`Chapter ${MAIN.indexOf(id) + 1}`, q.text + (g && g[2] > 1 ? ` (${g[1]}/${g[2]})` : "")]; },
+    tracker(S) { const s = S.sea, l = LEVELS[s.level]; if (!s.clear[l.id] || s.again) { const [what, a, b] = Sea.goalsOf(S, l.id).find(([, x, y]) => x < y) || ["Done", 1, 1]; return [l.name, what + (b > 1 ? ` (${a}/${b})` : "")]; } const id = MAIN.find((q) => s.quests[q] !== 2); if (!id) return ["Free", "The sea is yours"]; const g = Sea.goalOf(S, id).list[0], q = QUESTS[id]; return [`Chapter ${MAIN.indexOf(id) + 1}`, q.text + (g && g[2] > 1 ? ` (${g[1]}/${g[2]})` : "")]; },
   };
 }

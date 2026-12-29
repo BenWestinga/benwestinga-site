@@ -1,5 +1,5 @@
-// The world of the Campaign: seas, islands, people, quests and secrets. Everybody sails the same sea.
-export const WORLD = 600, START = { x: 300, y: 540 }, CELL = 10; // CELL: size of one square on the chart
+// The world of the Campaign: seas, islands, people, quests and secrets. How the islands connect is in levels.js.
+export const WORLD = 600;
 
 // needs = the ship part that lets you in. level = how strong the monsters are.
 export const ZONES = {
@@ -20,14 +20,14 @@ export function zoneAt(x, y) {
 
 /* ---------- Ship parts ---------- */
 export const PARTS = {
-  telescope: { name: "Telescope", text: "See much more of the sea around you", cost: { wood: 5, stone: 3 } },
+  telescope: { name: "Telescope", text: "Shows on the map who is waiting on an island, and what you left behind there", cost: { wood: 5, stone: 3 } },
   mast: { name: "Tall Mast", text: "A bigger sail. You sail 35% faster", cost: { wood: 10, slime: 4 } },
-  motor: { name: "Motor", text: "Faster, and strong enough for the current of the Rust Yards", cost: { iron: 4, stone: 6, wood: 6 } },
+  motor: { name: "Motor", text: "Faster, and strong enough to reach the Rust Yards", cost: { iron: 4, stone: 6, wood: 6 } },
   fogLamp: { name: "Fog Lamp", text: "Shows the way through the Misty Waters", cost: { iron: 3, slime: 4, stone: 4 } },
   diving: { name: "Diving Helmet", text: "Walk over reefs and wrecks under water for 30 seconds", cost: { iron: 6, slime: 6 }, any: ["pearl", "gearwheel"], n: 3 },
   filter: { name: "Air Filter", text: "Clean air in the Rot Marsh", cost: { pearl: 5, iron: 6, slime: 6 } },
   plow: { name: "Ice Plow", text: "Breaks through the ice of the Frozen Sea", cost: { gearwheel: 5, iron: 8 } },
-  radar: { name: "Radar", text: "Sees far, and also what does not want to be seen", cost: { gearwheel: 4, pearl: 4, gold: 3 } },
+  radar: { name: "Radar", text: "Puts two islands on your map that do not want to be seen", cost: { gearwheel: 4, pearl: 4, gold: 3 } },
   keel: { name: "Storm Keel", text: "Holds your raft together in the storms of the Burning Isles", cost: { spore: 5, frost: 5, gold: 6 } },
 };
 // What grows and stands on the islands. The number is how wide it is: 0 means that you can walk through it.
@@ -37,17 +37,25 @@ export const TALL = new Set(["palm", "pine", "snowPine", "deadTree", "charTree"]
 export const PILE = { wood: 3, stone: 3, slime: 3, iron: 3, gold: 3, crystal: 3, star: 3, coconut: 1 };
 
 /* ---------- Places ---------- */
-// r: size. hidden: "radar" = only visible with a radar, "lantern" = only on the day after a Lantern Night, 1 = not on the chart until you have seen it.
+// r: size. hidden: a secret place. goal: what clears this level, when it is not simply everything that guards it.
 // reef: under water, you need the Diving Helmet to walk there. wild and finds: extra things that grow or lie here. forest: so many trees of this kind.
 // People: hi = what they say first, and what they say when you come back. ask = questions you can ask them.
 const P = {};
 const place = (id, name, x, y, r, more) => { P[id] = { id, name, x, y, r, things: [], ...more }; };
 const chest = (id, x, y, more) => ({ t: "chest", id, x, y, ...more }), npc = (who, name, x, y, hi, ask, more) => ({ t: "npc", id: who, who, name, x, y, hi, ask, ...more }), stone = (id, x, y, text, more) => ({ t: "stone", id, x, y, text, ...more });
 const camp = (id, x, y, guards, more) => ({ t: "camp", id, x, y, guards, ...more }), deco = (look, x, y, r = 0, turn = 0) => ({ t: "deco", look, x, y, r, turn }), beacon = (id, x, y, needs) => ({ t: "beacon", id: `beacon.${id}`, x, y, needs }), dig = (id, x, y, more) => ({ t: "dig", id, x, y, ...more });
+// Something in the way that you can only remove with the right thing. Behind it lies a new place on the map.
+const snag = (id, look, x, y, opens) => ({ t: "snag", id, look, x, y, opens });
+export const SNAGS = {
+  thorns: { name: "Wall of thorns", items: ["fireBottle"], gear: ["emberBlade"], text: "Thick, dry thorns. No blade gets through, but they would burn well.", act: "Burn it", done: "Behind the ashes lies a way to somewhere new" },
+  boulder: { name: "Big boulder", items: ["bomb", "seaMine", "meteor"], gear: [], text: "Far too heavy to move. There is a draught behind it.", act: "Blow it up", done: "There was a passage behind it" },
+  iceWall: { name: "Wall of old ice", items: ["fireBottle"], gear: ["emberBlade"], text: "Something is frozen in here. It would melt with enough fire.", act: "Melt it", done: "The ice falls apart, and there is a hollow behind it" },
+};
 
 // Coconut Sea
 place("coco", "Coconut Island", 300, 512, 9, { wild: { palm: 5, bush: 2 }, finds: { coconut: 1 }, things: [
-  npc("survivor", "Pip", -3.4, -1.2, ["Oh! A person! I thought I was the last one.","You are back! Still floating, I see."], [["Where are we?","Coconut Island. I named it myself. There was not much else to do."],["What happened to you?","My ship sank in the big storm. I floated here on a door. It was a good door."],["Any advice?","Look around on the beach, things wash up here. And be on your raft at night, with a stick in your hand."]], { look: "survivor" })] });
+  camp("cocoCamp", 3.2, -3.4, ["crab", "slug", "crab"]),
+  npc("survivor", "Pip", -3.4, -1.2, ["Oh! A person! I thought I was the last one.","You are back! Still floating, I see."], [["Where are we?","Coconut Island. I named it myself. There was not much else to do."],["What happened to you?","My ship sank in the big storm. I floated here on a door. It was a good door."],["Any advice?","Look around on every island, you can use everything you find. And some seas you only cross by night. Take a stick."]], { look: "survivor" })] });
 place("market", "Driftwood Market", 352, 500, 7, { wild: { palm: 2 }, finds: { wood: 1 }, things: [
   npc("mara", "Mara", 0, -2, ["A new face! Everything floats to me sooner or later. Even you.","Good to see you. Buying, selling or just looking?"], [["Who are you?","Mara. I bring together people who have too much with people who have too little. And I keep a little bit."],["Are you not afraid of raiders?","They leave me alone. I sell them their hats."],["Where should I go next?","Something with big claws took Crab Crown, in the west. Nobody dares to land there now."]], { look: "mara", trades: ["tropic"], quests: ["cook", "customer", "raiders"], home: 1 }),
   npc("fisher", "Old Finn", 3.6, 2.4, ["Shh. You scare the fish.","Ah, you again. Sit down. Quietly."], [["Caught anything?","Two boots and a hat. Almost a person."],["Have you seen anything strange?","A light under the sea, west of the turtles. I did not go closer."],["What is that tower in the west?","The clock on it stopped the day the sun went strange. I liked the ticking."]], { look: "fisher", quests: ["fish"], when: "boss.tideKing" }),
@@ -60,8 +68,8 @@ place("tangle", "The Green Tangle", 252, 540, 14, { forest: { palm: 46 }, wild: 
   { t: "gate", id: "cocoDoor", x: -5.6, y: -5.2, needs: "key:coral", name: "Old stone door", hint: "The lock has the shape of a branch of coral.", ring: 1 },
   chest("cocoVault", -6.9, -6.3, { loot: { gold: 8, crystal: 3 }, relic: "bell", secret: 1, behind: "cocoDoor" }), chest("tangleChest", 8.6, 4.4, { loot: { stone: 6, iron: 2 } }),
   stone("sign1", 3.4, -8.2, "Scratched in the rock: a FISH, and one single line."), camp("tangleCamp", 1, 2.5, ["rat", "slug", "rat"])] });
-place("gullRock", "Gull Rock", 340, 545, 5, { wild: { palm: 1 }, finds: { iron: 1 }, things: [chest("gullChest", 2.6, -2.2, { loot: { wood: 6, slime: 4 } }), { t: "note", id: "map1", x: -2, y: 1.4, text: "\"Four big steps down from the lonely pot of flowers on Pelican Sands. X marks nothing. Just dig.\"" }] });
-place("pelican", "Pelican Sands", 395, 540, 7, { wild: { palm: 2 }, finds: { slime: 1 }, things: [deco("bush", -2, -2.6), dig("dig1", -2, 2, { loot: { gold: 4 }, needs: "map1", secret: 1, relic: 0 }), npc("digger", "Shovel Sam", 3.4, -1.6, ["Do you see a shovel? I just had it. Oh. I am holding it.","Found something? No? Me neither."], [["What are you looking for?","Treasure! It is everywhere! I just never find it."],["How do I find treasure?","People hide maps on small rocks. Read everything you find."],["What do I look for?","Two crossed lines in the sand. That is where I would dig."]], { look: "digger", quests: ["maps"] })] });
+place("gullRock", "Gull Rock", 340, 545, 5, { wild: { palm: 1 }, finds: { iron: 1 }, things: [camp("gullCamp", 0, .6, ["gull", "gull", "crab"]), chest("gullChest", 2.6, -2.2, { loot: { wood: 6, slime: 4 } }), { t: "note", id: "map1", x: -2, y: 1.4, text: "\"Four big steps down from the lonely pot of flowers on Pelican Sands. X marks nothing. Just dig.\"" }] });
+place("pelican", "Pelican Sands", 395, 540, 7, { wild: { palm: 2 }, finds: { slime: 1 }, things: [deco("bush", -2, -2.6), snag("pelicanThorns", "thorns", 4.4, 3, "path.duck"), camp("pelicanCamp", 0, .6, ["pelican", "gull", "gull"]), dig("dig1", -2, 2, { loot: { gold: 4 }, needs: "map1", secret: 1, relic: 0 }), npc("digger", "Shovel Sam", 3.4, -1.6, ["Do you see a shovel? I just had it. Oh. I am holding it.","Found something? No? Me neither."], [["What are you looking for?","Treasure! It is everywhere! I just never find it."],["How do I find treasure?","People hide maps on small rocks. Read everything you find."],["What do I look for?","Two crossed lines in the sand. That is where I would dig."]], { look: "digger", quests: ["maps"] })] });
 place("turtleReef", "Turtle Reef", 215, 525, 7, { reef: 1, finds: { pearl: 1 }, things: [chest("turtleChest", 0, -1.5, { bp: "divingVest", loot: { slime: 6 } }), deco("coral", -3, 1), deco("coral", 3, -2), deco("coral", 1, 3.4), deco("coral", -2.4, -3.4), stone("sign2", -4, -.8, "Carved in the reef: a SHELL, and two lines.")] });
 place("wreckAda", "Wreck of the Ada", 225, 560, 6, { sand: 1, finds: { wood: 3 }, things: [deco("hull", 0, 0, 1.6), chest("adaChest", 3.4, 2.6, { loot: { iron: 3, wood: 8 } }), camp("adaCamp", -2.5, 1.5, ["zombie", "zombie"])] });
 place("duckPond", "A Very Small Island", 420, 575, 3.2, { hidden: 1, things: [{ t: "poke", id: "bigDuck", x: 0, y: 0, n: 7, look: "duck", name: "Rubber duck", flag: "secret.duck", secret: 1 }] });
@@ -70,24 +78,25 @@ place("clamGarden", "Garden of Clams", 180, 575, 5, { hidden: "radar", reef: 1, 
 
 // Misty Waters
 place("lighthouse", "The Dark Lighthouse", 150, 470, 8, { things: [
-  { t: "machine", id: "lightMachine", x: 0, y: -1.5, cost: { pearl: 3, iron: 4 }, flag: "mistLight", name: "Broken lamp", done: "The light is back. Something in the fog screams." },
+  camp("lightCamp", 1, 3.4, ["fishman", "jelly", "jelly"]), { t: "machine", id: "lightMachine", x: 0, y: -1.5, cost: { pearl: 3, iron: 4 }, flag: "mistLight", name: "Broken lamp", done: "The light is back. Something in the fog screams." },
   npc("orla", "Orla", -3.4, 1, ["Careful on the stairs. There are none left.","You came back. Not everybody does, in this fog."], [["Is this your lighthouse?","I kept this light for forty years. Then he came, and it went dark."],["Who is he?","Captain Hollow. He sails in circles and does not know that he drowned."],["Do you know any old stories?","Only one. When the bell of an old friend rings, the nameless one listens."]], { look: "orla", quests: ["orla"], trades: ["mist"] }),
   beacon("light", 3.6, 1.8, "mistLight"), deco("hut", 0, -4.6, 1.1)] });
-place("hollowWreck", "The Hollow Lady", 95, 480, 8, { sand: 1, finds: { wood: 2 }, things: [deco("hull", -1, -2.4, 1.6), { t: "altar", id: "hollowAltar", x: 2, y: 1, boss: "fogCaptain", flag: "boss.fogCaptain", needs: "mistLight", hint: "Only fog. If the lighthouse worked, you could see what is here.", name: "Captain's bell" }, chest("hollowChest", -3.6, 2, { loot: { gold: 4, pearl: 3 }, key: "key:chapel", needs: "boss.fogCaptain" })] });
+place("hollowWreck", "The Hollow Lady", 95, 480, 8, { sand: 1, finds: { wood: 2 }, things: [deco("hull", -1, -2.4, 1.6), snag("hollowRock", "boulder", 5, -2.4, "path.ghost"), { t: "altar", id: "hollowAltar", x: 2, y: 1, boss: "fogCaptain", flag: "boss.fogCaptain", needs: "mistLight", hint: "Only fog. If the lighthouse worked, you could see what is here.", name: "Captain's bell" }, chest("hollowChest", -3.6, 2, { loot: { gold: 4, pearl: 3 }, key: "key:chapel", needs: "boss.fogCaptain" })] });
 place("ghostShip", "The Grey Lantern", 60, 430, 7, { hidden: 1, sand: 1, finds: { wood: 2 }, things: [deco("hull", 0, -1.5, 1.6), camp("ghostCamp", 0, 2, ["ghost", "ghost", "ghost", "skeleton"], { flag: "ghosts" }), chest("ghostChest", 3, .6, { bp: "ghostCloak", needs: "ghosts", loot: { pearl: 3 } })] });
-place("whisperIsle", "Whispering Pines", 128, 412, 16, { forest: { pine: 62 }, wild: { pine: 2 }, things: [stone("sign3", 7.4, -8.2, "Between the roots: a MOON, and three lines."), camp("whisperCamp", -4, 1, ["jelly", "zombie", "fishman"]), chest("whisperChest", -11, 5.2, { loot: { iron: 4, slime: 6 } }), { t: "note", id: "map2", x: 10.4, y: 5.6, text: "\"On the island where ghosts moor, no. On the island of the pines, no. Where the sleepers bathe, left of the hot stones.\"" }] });
+place("whisperIsle", "Whispering Pines", 128, 412, 16, { forest: { pine: 62 }, wild: { pine: 2 }, things: [stone("sign3", 7.4, -8.2, "Between the roots: a MOON, and three lines."), camp("whisperCamp", -4, 1, ["jelly", "zombie", "fishman"]), snag("whisperThorns", "thorns", 3.4, 10.6, "path.grove"), chest("whisperChest", -11, 5.2, { loot: { iron: 4, slime: 6 } }), { t: "note", id: "map2", x: 10.4, y: 5.6, text: "\"On the island where ghosts moor, no. On the island of the pines, no. Where the sleepers bathe, left of the hot stones.\"" }] });
 place("drownedChapel", "The Drowned Chapel", 175, 435, 6, { reef: 1, finds: { pearl: 2 }, things: [deco("ruin", -2, -2, .9), deco("ruin", 2.4, 1.6, .9), { t: "gate", id: "chapelDoor", x: 0, y: -.6, needs: "key:chapel", name: "Chapel door", hint: "A captain would have the key.", ring: 1 }, chest("chapelChest", 0, -2.2, { bp: "leech", loot: { gold: 4 }, secret: 1, behind: "chapelDoor" })] });
-place("clockTower", "The Stopped Clock", 60, 380, 7, { things: [{ t: "machine", id: "clockMachine", x: 0, y: -1, cost: { gearwheel: 6, frost: 4, ember: 4 }, flag: "clockRuns", name: "Giant clock without hands", done: "Tick. Tock. Somewhere a door opens.", secret: 1 }, chest("clockChest", -4.4, -2.8, { bp: "hourglass", needs: "clockRuns", loot: { crystal: 4 }, secret: 1 }), deco("spire", 3.6, -2, .6), stone("clockStone", -3, 1.6, "WHEELS from the yards. COLD from the east. HEAT from the middle. Then time will move again.")] });
+place("oldGrove", "The Old Grove", 92, 395, 12, { hidden: 1, forest: { pine: 30 }, wild: { bush: 8 }, finds: { iron: 2, gold: 1 }, things: [camp("groveCamp", 0, 0, ["skeleton", "ghost", "skeleton", "fishman"], { flag: "grove" }), chest("groveChest", 0, -7.4, { loot: { gold: 6, pearl: 4, crystal: 2 }, needs: "grove", secret: 1 })] });
+place("clockTower", "The Stopped Clock", 55, 375, 7, { things: [camp("clockCamp", 1.4, 2.4, ["skeleton", "zombie", "jelly"]), { t: "machine", id: "clockMachine", x: 0, y: -1, cost: { gearwheel: 6, frost: 4, ember: 4 }, flag: "clockRuns", name: "Giant clock without hands", done: "Tick. Tock. Somewhere a door opens.", secret: 1 }, chest("clockChest", -4.4, -2.8, { bp: "hourglass", needs: "clockRuns", loot: { crystal: 4 }, secret: 1 }), deco("spire", 3.6, -2, .6), stone("clockStone", -3, 1.6, "WHEELS from the yards. COLD from the east. HEAT from the middle. Then time will move again.")] });
 
 // The Rust Yards
 place("factory", "The Silent Factory", 455, 470, 9, { finds: { gearwheel: 1 }, things: [
-  { t: "machine", id: "factoryMachine", x: 0, y: 1, cost: { gearwheel: 4, iron: 4 }, flag: "factoryOn", name: "Main engine", done: "The factory wakes up. So does the boss." },
+  camp("factoryCamp", -2, 4, ["rat", "lobster", "rat"]), { t: "machine", id: "factoryMachine", x: 0, y: 1, cost: { gearwheel: 4, iron: 4 }, flag: "factoryOn", name: "Main engine", done: "The factory wakes up. So does the boss." },
   { t: "altar", id: "foremanAltar", x: 0, y: -3.6, boss: "foreman", flag: "boss.foreman", needs: "factoryOn", hint: "A big switch. There is no power.", name: "Shift whistle" }, beacon("yards", 5, 2, "boss.foreman"),
   chest("factoryChest", -5, -1, { loot: { gold: 4, gearwheel: 3 }, needs: "boss.foreman" }), deco("pipe", 3.6, -3, .6), deco("pipe", -3.6, 3.6, .6)] });
 place("bolt", "Bolt's Workshop", 510, 495, 7, { things: [npc("mechanic", "Bolt", 0, -1.4, ["If it is broken, I want it. If it works, I will break it, and then I want it.","Hold this. No, do not hold that!"], [["What do you make here?","Mostly noise. Sometimes a machine comes out."],["What happened to the factory?","The Foreman still counts the hours. Nobody told him that everybody left."],["Is there more out here?","There is a signal that no chart shows. With a radar you could find it."]], { look: "mechanic", trades: ["scrap"], quests: ["drone", "parts"] }), deco("hut", -2.4, -3, 1.1, .4), deco("pipe", 3.4, 0, .6)] });
 place("powderFort", "Powder Fort", 545, 440, 9, { finds: { wood: 2 }, things: [camp("fortCamp", 0, 0, ["raider", "gunner", "gunner", "brute", "raider"], { flag: "fort" }), deco("ruin", -3.6, -3, .9), deco("ruin", 3.6, -3.4, .9), chest("fortChest", -1, -6.6, { bp: "handCannon", loot: { iron: 6 }, needs: "fort" }), stone("sign4", 5.4, 3, "Painted on the wall: a SUN, and four lines.")] });
 place("testSite", "Test Site 9", 500, 400, 7, { finds: { gearwheel: 1 }, things: [stone("testStone", -2.6, 1.6, "TEST 9: BOOTS. RESULT: TESTER NOT FOUND."), camp("testCamp", 1, 1, ["pelican", "lobster", "turtle"], { flag: "test9" }), chest("testChest", 0, -3.2, { bp: "rocketBoots", loot: { gearwheel: 2 }, needs: "test9" })] });
-place("minefield", "The Minefield", 560, 495, 6, { reef: 1, finds: { gearwheel: 2 }, things: [chest("mineChest", 1, -1, { bp: "seaMine", loot: { iron: 5 } }), deco("pipe", -2.6, 2, .5), deco("coral", 3, 2)] });
+place("minefield", "The Minefield", 560, 495, 6, { reef: 1, finds: { gearwheel: 2 }, goal: { open: ["mineChest"] }, things: [chest("mineChest", 1, -1, { bp: "seaMine", loot: { iron: 5 } }), deco("pipe", -2.6, 2, .5), deco("coral", 3, 2)] });
 place("droneHangar", "Signal Unknown", 580, 395, 6, { hidden: "radar", finds: { gearwheel: 2 }, things: [deco("pipe", -2.4, -1.6, .6), camp("droneCamp", 0, 1, ["lobster", "lobster", "robot"], { flag: "hangar" }), chest("droneChest", 0, -2.4, { bp: "repairDrone", loot: { gearwheel: 4 }, needs: "hangar", secret: 1 })] });
 
 // The Rot Marsh
@@ -98,7 +107,7 @@ place("village", "Stiltwater", 140, 290, 9, { wild: { deadTree: 1 }, things: [
 place("motherNest", "The Mother's Pool", 85, 255, 9, { finds: { spore: 1 }, things: [{ t: "altar", id: "bogAltar", x: 0, y: -2, boss: "bogMother", flag: "boss.bogMother", name: "Bubbling pool" }, beacon("marsh", 5, 2.2, "boss.bogMother"), chest("bogChest", -4.6, 1.4, { loot: { gold: 8, spore: 4 }, needs: "boss.bogMother" })] });
 place("lostCamp", "The Lost Camp", 60, 300, 7, { things: [npc("lost", "Reed", 1, -1, ["I am not lost. I just do not know where I am.","They are still here. Whisper!"], [["Are you Reed?","Yes! Did Elder Bramble send you? Is there still soup?"],["What happened?","Those hunters caught me. Can you make them leave?"]], { look: "survivor", until: "missingDone" }), camp("lostCampGuards", 0, 1.4, ["hunter", "hunter", "raider"], { flag: "lostFree" })] });
 place("totemIsle", "Island of Four Faces", 125, 212, 13, { forest: { deadTree: 34 }, wild: { mushroom: 6 }, things: [...[["FISH", -3, -1], ["SHELL", -1, -2.6], ["MOON", 1.4, -2.6], ["SUN", 3.4, -1]].map(([sign, x, y]) => ({ t: "totem", id: `totem.${sign}`, x, y, sign, name: `Stone face: ${sign}` })), chest("totemChest", 0, 1.6, { bp: "totem", loot: { gold: 6 }, relic: "mask", needs: "faces", secret: 1, hint: "Four faces look at the chest. In which order?" })] });
-place("sleepers", "Sleepers' Bath", 45, 215, 6, { finds: { slime: 2 }, things: [deco("ruin", 1.6, -2, .9), deco("ruin", 3, 1.6, .9), dig("dig2", -2, -.4, { loot: { crystal: 4, gold: 3 }, needs: "map2", secret: 1 }), npc("bather", "Someone sleeping", -.4, 2.6, ["Zzz… warm water… five more minutes…","Zzz… oh… you again… zzz"], [["Hello?","Zzz… the frozen lady… holds a branch… of coral… zzz"],["Are you alright?","Zzz… left of the hot stones… do not dig there… zzz"]], { look: "digger" })] });
+place("sleepers", "Sleepers' Bath", 45, 215, 6, { finds: { slime: 2 }, things: [deco("ruin", 1.6, -2, .9), deco("ruin", 3, 1.6, .9), camp("bathCamp", -1, -2.8, ["frog", "eel", "frog"]), dig("dig2", -2, -.4, { loot: { crystal: 4, gold: 3 }, needs: "map2", secret: 1 }), npc("bather", "Someone sleeping", -.4, 2.6, ["Zzz… warm water… five more minutes…","Zzz… oh… you again… zzz"], [["Hello?","Zzz… the frozen lady… holds a branch… of coral… zzz"],["Are you alright?","Zzz… left of the hot stones… do not dig there… zzz"]], { look: "digger" })] });
 place("sunkenGate", "The Sunken Gate", 160, 335, 6, { reef: 1, finds: { pearl: 1 }, things: [deco("ruin", 0, -2.6, .9), deco("ruin", -2.6, 1, .9), chest("gateChest", 0, 0, { bp: "vortex", loot: { spore: 3, gold: 3 } })] });
 
 // The Frozen Sea
@@ -106,7 +115,8 @@ place("station", "Polar Station", 455, 300, 8, { things: [npc("scientist", "Doct
 place("throne", "The Ice Throne", 520, 250, 9, { finds: { frost: 2 }, things: [{ t: "altar", id: "frostAltar", x: 0, y: -3, boss: "frostKing", flag: "boss.frostKing", name: "Frozen crown" }, beacon("ice", 5, 2.2, "boss.frostKing"), chest("frostChest", -4.6, 1, { loot: { gold: 8, frost: 4 }, relic: "crown", needs: "boss.frostKing" })] });
 place("frozenLab", "Laboratory Zero", 550, 300, 7, { things: [{ t: "gate", id: "labDoor", x: 0, y: -1, needs: "key:lab", name: "Steel door", hint: "The door wants a key card. Somebody at a station might have one.", ring: 1 }, chest("labChest", 0, -2.7, { bp: "barrier", loot: { crystal: 4 }, behind: "labDoor" }), camp("labCamp", 0, 2, ["icicle", "icicle", "robot"])] });
 place("frozenLady", "The Frozen Lady", 480, 210, 7, { sand: 1, finds: { frost: 1, wood: 1 }, things: [deco("hull", 0, -1.6, 1.6), camp("ladyCamp", 1, 2, ["penguin", "penguin", "icicle"], { flag: "lady" }), chest("ladyChest", -3, 1, { key: "key:coral", loot: { gold: 4 }, needs: "lady" })] });
-place("borealis", "Borealis Forest", 560, 212, 13, { forest: { snowPine: 44 }, finds: { gold: 1 }, things: [chest("borealisChest", -7.6, -6, { loot: { crystal: 5, gold: 4 } }), { t: "note", id: "map3", x: 6.4, y: 5.4, text: "\"Under the coldest hut they never look: behind Laboratory Zero, on the beach where the sun goes down.\"" }] });
+place("borealis", "Borealis Forest", 560, 212, 13, { forest: { snowPine: 44 }, finds: { gold: 1 }, things: [camp("borealisCamp", 1, 0, ["penguin", "icicle", "seahorse"]), snag("borealisIce", "iceWall", 8, -5, "path.ice"), chest("borealisChest", -7.6, -6, { loot: { crystal: 5, gold: 4 } }), { t: "note", id: "map3", x: 6.4, y: 5.4, text: "\"Under the coldest hut they never look: behind Laboratory Zero, on the beach where the sun goes down.\"" }] });
+place("iceHollow", "Hollow under the Ice", 578, 258, 9, { hidden: 1, wild: { frostSpike: 6 }, finds: { crystal: 2, frost: 2 }, things: [camp("hollowIceCamp", 0, 0, ["icicle", "penguin", "icicle", "penguin"], { flag: "hollowIce" }), chest("iceHollowChest", 0, -5, { loot: { crystal: 8, gold: 6, star: 1 }, needs: "hollowIce", secret: 1 })] });
 P.frozenLab.things.push(dig("dig3", -4.6, 2.2, { loot: { star: 2, crystal: 4 }, needs: "map3", secret: 1 }));
 place("nightIsle", "The Island That Is Not There", 420, 355, 7, { hidden: "lantern", finds: { crystal: 1 }, things: [deco("spire", -3, -2, .6), deco("spire", 3, -2.4, .6), chest("nightChest", 0, -1, { bp: "ghostLantern", loot: { star: 2 }, relic: "compass", secret: 1 })] });
 
@@ -115,7 +125,7 @@ place("smithy", "The Last Smithy", 270, 320, 8, { things: [npc("smith", "Cinder 
 place("titanCrater", "The Crater", 310, 262, 10, { finds: { ember: 2 }, things: [{ t: "altar", id: "titanAltar", x: 0, y: -2, boss: "magmaTitan", flag: "boss.magmaTitan", name: "Glowing heart" }, beacon("fire", 6, 2.4, "boss.magmaTitan"), chest("titanChest", -5.4, 1, { loot: { crystal: 8, ember: 4 }, needs: "boss.magmaTitan" })] });
 place("forge", "Forge of the First", 350, 310, 7, { things: [camp("forgeCamp", 0, 1.4, ["cinder", "cinder", "golem"], { flag: "forge" }), { t: "gate", id: "forgeDoor", x: 0, y: -1.4, needs: "key:forge", name: "Forge door", hint: "Rose locked this. She may want something for the key.", ring: 1 }, chest("forgeChest", 0, -3, { bp: "emberBlade", loot: { crystal: 3 }, behind: "forgeDoor" })] });
 place("ashHaven", "Ash Haven", 235, 270, 8, { finds: { gold: 1 }, things: [camp("ashCamp", 0, 0, ["brute", "gunner", "raider", "raider", "hunter"], { flag: "ash" }), deco("tent", 3, -3, .8), chest("ashChest", -5.4, 2.8, { loot: { gold: 8, crystal: 4 }, needs: "ash" })] });
-place("obsidian", "Obsidian Teeth", 365, 255, 6, { finds: { crystal: 2 }, things: [deco("spire", -2, -2, .6), deco("spire", 2.6, 1, .6), chest("obsidianChest", -1, 3.6, { loot: { crystal: 6 } })] });
+place("obsidian", "Obsidian Teeth", 365, 255, 6, { finds: { crystal: 2 }, things: [deco("spire", -2, -2, .6), deco("spire", 2.6, 1, .6), camp("obsidianCamp", .4, -.6, ["golem", "cinder", "cinder"]), chest("obsidianChest", -1, 3.6, { loot: { crystal: 6 } })] });
 place("greatLock", "The Great Lock", 300, 200, 9, { finds: { crystal: 1 }, things: [
   { t: "machine", id: "lock", x: 0, y: -2, keys: ["boss.bogMother", "boss.frostKing", "boss.magmaTitan"], flag: "lockOpen", name: "The Great Lock", hint: "Three round holes: one green, one white, one red.", done: "The sea splits open. The way north is free." }, beacon("lock", 5, 2.2, "lockOpen"), deco("spire", -4.6, -2.6, .6), deco("spire", 4.8, -2.8, .6)] });
 
@@ -131,10 +141,10 @@ export const FACES = ["FISH", "SHELL", "MOON", "SUN"];
 /* ---------- Quests ---------- */
 // goal: { have } bring these, { flag }, { any } one of these flags, { find } a place, { part } any of these, { kill: [who, n] }. kind: main, side, secret
 export const QUESTS = {
-  m1: { kind: "main", name: "Land in sight", text: "Take the steering wheel and sail north. There is an island", goal: { any: ["met.survivor", "met.mara", "boss.tideKing"] }, reward: { wood: 4 }, at: "coco" },
-  m2: { kind: "main", name: "The market", text: "Pip says there is a market in the east. Talk to Mara", goal: { flag: "met.mara" }, reward: { stone: 6 }, at: "market" },
-  m3: { kind: "main", name: "Old Pincer", text: "Beat the giant crab on Crab Crown, north-west of Coconut Island", goal: { flag: "boss.tideKing" }, reward: { iron: 6 }, at: "crown" },
-  m4: { kind: "main", name: "Further out", text: "Make a Motor for the Rust Yards in the east, or a Fog Lamp for the Misty Waters in the west", goal: { part: ["motor", "fogLamp"] }, reward: { slime: 6, iron: 2 } },
+  m1: { kind: "main", name: "Land in sight", text: "Sail to the island, beat the crabs and talk to Pip", goal: { any: ["met.survivor", "met.mara", "boss.tideKing"] }, reward: { wood: 4 }, at: "coco" },
+  m2: { kind: "main", name: "The market", text: "Pip says there is a market in the east, on the other side of a dark night. Talk to Mara", goal: { flag: "met.mara" }, reward: { stone: 6 }, at: "market" },
+  m3: { kind: "main", name: "Old Pincer", text: "Beat the giant crab on Crab Crown", goal: { flag: "boss.tideKing" }, reward: { iron: 6 }, at: "crown" },
+  m4: { kind: "main", name: "Further out", text: "Make a Motor for the Rust Yards, or a Fog Lamp for the Misty Waters. Look in your bag, under Ship", goal: { part: ["motor", "fogLamp"] }, reward: { slime: 6, iron: 2 } },
   m5: { kind: "main", name: "Two cold trails", text: "Beat Captain Hollow in the mist and the Foreman in the Rust Yards", goal: { flags: ["boss.fogCaptain", "boss.foreman"] }, reward: { gold: 6 } },
   m6: { kind: "main", name: "Two sick seas", text: "Get the green seal in the Rot Marsh and the white seal in the Frozen Sea", goal: { flags: ["boss.bogMother", "boss.frostKing"] }, reward: { gold: 6, crystal: 2 } },
   m7: { kind: "main", name: "The red seal", text: "Make a Storm Keel and beat the Magma Titan in the Burning Isles", goal: { flag: "boss.magmaTitan" }, reward: { crystal: 6 }, at: "titanCrater" },
@@ -170,16 +180,16 @@ export const TRADES = {
 export const BOUNTIES = [["raider", 6], ["gunner", 4], ["zombie", 10], ["crab", 12], ["skeleton", 8], ["lobster", 5], ["bogling", 8], ["icicle", 5], ["cinder", 6], ["penguin", 6]];
 
 /* ---------- Nights ---------- */
-export const NIGHTS = {
+export const NIGHTS = { // odds: how often you get it when you sail through a night again
   calm: { name: "Quiet night", text: "", odds: 5 },
   fog: { name: "Foggy night", text: "They come from close by", odds: 2, fog: .9 },
   storm: { name: "Stormy night", text: "Watch the lightning", odds: 2, storm: 1 },
   invasion: { name: "Invasion", text: "There are many tonight", odds: 1.4, from: 4, rate: 1.7 },
   green: { name: "Green Moon", text: "Rare. Everything drops more", odds: .5, from: 3, loot: 2 },
-  lantern: { name: "Lantern Night", text: "Lights rise out of the sea. Look around tomorrow.", odds: 0 },
+  lantern: { name: "Lantern Night", text: "Lights rise out of the sea. They come from somewhere.", odds: 0 },
 };
-export const EVENTS = { // something new every few days
-  raid: { name: "Raiders have landed", text: "on" }, ship: { name: "A ship in need", text: "Its flag is upside down" }, treasure: { name: "Something shiny floats here", text: "" }, merchant: { name: "Merchant barge", text: "Goods from far away" }, whale: { name: "A whale!", text: "It leaves something behind" },
+export const EVENTS = { // sometimes something is going on when you arrive
+  raid: { name: "Raiders have landed", text: "Help the people here" }, ship: { name: "A ship in need", text: "Its flag is upside down. It is close to you" }, treasure: { name: "Something washed ashore", text: "Have a look on the beach" }, merchant: { name: "Merchant barge", text: "Goods from far away" }, whale: { name: "A whale!", text: "It leaves something behind" },
 };
 
 /* ---------- Shapes ---------- */

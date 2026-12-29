@@ -310,11 +310,10 @@ const ACTIONS = {
     emit(S, "chosen", { who: p.id, x: p.x, y: p.y });
     offerUpgrade(S, p);
   },
-  ready(S, p) { if (S.day && !S.over) { p.ready = !p.ready; emit(S, "ready", { who: p.id, on: p.ready }); } },
-  steer(S, p) { Sea.steer(S, p); },
+  ready(S, p) { if (S.day && !S.over && !(S.sea && Sea.still(S))) { p.ready = !p.ready; emit(S, "ready", { who: p.id, on: p.ready }); } },
+  steer(S, p) { Sea.steer(S, p); }, travel(S, p, id, again) { Sea.travel(S, p, id, again); },
   stop(S, p) { p.fish = 0; p.steer = false; },
   touch(S, p, id, n) { Sea.touch(S, p, id, n); }, trade(S, p, id, i) { Sea.trade(S, p, id, i); }, quest(S, p, id) { Sea.quest(S, p, id); }, part(S, p, id) { Sea.part(S, p, id); }, bounty(S, p) { if (S.sea) Sea.bounty(S, p); },
-  mark(S, p, x, y, kind = 0) { Sea.mark(S, x, y, kind); },
   // For testing: take anything you like. Such a game never counts for records or rewards.
   take(S, p, id) {
     S.cheat = 1;
@@ -327,7 +326,7 @@ const ACTIONS = {
 export function act(S, p, name, ...args) {
   if (S.over || !Object.hasOwn(ACTIONS, name) || p.choices && name !== "choose") return;
   if (args.some((a) => typeof a === "number" ? !Number.isFinite(a) : typeof a !== "string") || ["place", "move", "upgrade", "repair", "remove", "harvest"].includes(name) && !args.every(Number.isInteger)) return;
-  if (["touch", "trade", "quest", "part", "steer", "mark"].includes(name)) { if (!S.sea || S.over || !["steer", "mark"].includes(name) && typeof args[0] !== "string") return; }
+  if (["touch", "trade", "quest", "part", "steer", "travel"].includes(name)) { if (!S.sea || S.over || name !== "steer" && typeof args[0] !== "string") return; }
   else if (typeof args[0] === "string" && name !== "takeOut" && !Object.hasOwn(ITEMS, args[0])) return;
   if (p.down && !["choose", "ready"].includes(name)) return;
   ACTIONS[name](S, p, ...args);
@@ -495,6 +494,7 @@ function hurtBlock(S, b, amount) {
   emit(S, "chip", { x: b.x + .5, y: b.y + .5, block: b.type });
   if (b.hp > 0 || !S.blocks.delete(key(b.x, b.y))) return;
   count(S, "broken"); emit(S, "break", { x: b.x + .5, y: b.y + .5, block: b.type });
+  if (S.sea) S.sea.lost = 1;
   if (b.type === "barrel") {
     const p = S.players[b.by] || S.players[0], r = boomSize(S, p, 2.4);
     emit(S, "boom", { x: b.x + .5, y: b.y + .5, radius: r });
@@ -767,7 +767,7 @@ function updateLoot(S, dt) {
     if (!p) continue;
     const d = dist(l, p), pulled = d < p.stats.magnet || magnets.some((b) => Math.hypot(b.x + .5 - l.x, b.y + .5 - l.y) < 4 + b.lvl);
     if (pulled) { const k = Math.min(1, (d < p.stats.magnet ? 9 : 4) * dt); l.x += (p.x - l.x) * k; l.y += (p.y - l.y) * k; }
-    if (d < .45 || S.sea && Sea.netted(S, l)) { l.life = 0; const fresh = !S.seen.has(l.item); give(S, l.item, l.n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: l.item, n: l.n, fresh }); }
+    if (d < .45 ) { l.life = 0; const fresh = !S.seen.has(l.item); give(S, l.item, l.n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: l.item, n: l.n, fresh }); }
   }
 }
 function separate(S) {
@@ -783,7 +783,7 @@ function separate(S) {
 }
 
 function startNight(S) {
-  S.day = false; S.night++; S.left = S.long = S.sea ? Math.min(90, 32 + 4 * S.night) : nightLength(S.night); S.spawn = 1.2; S.hurtTonight = 0;
+  S.day = false; S.night++; S.left = S.long = S.sea ? Sea.nightTime(S) : nightLength(S.night); S.spawn = 1.2; S.hurtTonight = 0;
   const bosses = Object.keys(MONSTERS).filter((id) => MONSTERS[id].boss && !MONSTERS[id].sea);
   S.boss = !S.sea && S.night % 5 === 0 ? bosses[(S.night / 5 - 1) % bosses.length] : null;
   for (const p of S.players) { p.ready = false; p.bubbles = p.stats.bubble; p.steer = false; if (BLOCKS[held(p)]) backToWeapon(p); }
@@ -795,11 +795,16 @@ function wakeUp(S, p) { // back on the raft
   for (let i = 0; i < 80 && !(standable(S, p.x, p.y) && S.floor.has(key(p.x, p.y))); i++) { p.x = somewhere(S); p.y = somewhere(S); }
   emit(S, "revive", { x: p.x, y: p.y });
 }
-function startDay(S) {
-  S.day = true; S.left = S.long = (S.sea ? Sea.DAY : dayLength(S.night)) + Math.min(30, [...S.blocks.values()].reduce((n, b) => n + (defOf(b).slows || 0), 0)); S.shots = [];
+function startDay(S) { // the end of a night
+  S.day = true; S.left = S.long = dayLength(S.night) + Math.min(30, [...S.blocks.values()].reduce((n, b) => n + (defOf(b).slows || 0), 0)); S.shots = [];
   count(S, "nights"); if (!S.hurtTonight) count(S, "cleanNights"); if (![...S.blocks.values()].some((b) => defOf(b).wall)) count(S, "wallless");
-  const all = S.players, most = (stat) => Math.max(...all.map((p) => p.stats[stat])), bonus = most("harvest"), fix = most("morningFix"), wood = most("driftwood");
-  for (const p of all) if (p.down && !p.away) wakeUp(S, p);
+  for (const p of S.players) if (p.down && !p.away) wakeUp(S, p);
+  morning(S);
+  if (S.sea) Sea.dawn(S); else for (const id of blueprintsFor("night", S.night)) unlock(S, id);
+  emit(S, "day");
+}
+export function morning(S) { // plants grow, chickens lay eggs
+  const most = (stat) => Math.max(...S.players.map((p) => p.stats[stat])), bonus = most("harvest"), fix = most("morningFix"), wood = most("driftwood");
   for (const b of S.blocks.values()) {
     const def = defOf(b);
     if (b.crop && b.crop.days > 0 && --b.crop.days === 0) emit(S, "ripe", { x: b.x + .5, y: b.y + .5 });
@@ -808,8 +813,6 @@ function startDay(S) {
     if (fix) b.hp = Math.min(b.max, b.hp + b.max * fix);
   }
   if (wood) give(S, "wood", wood);
-  if (S.sea) Sea.dawn(S); else for (const id of blueprintsFor("night", S.night)) unlock(S, id);
-  emit(S, "day");
 }
 function offerUpgrade(S, p) {
   if (p.choices || p.owed <= 0 || p.away) return;
@@ -828,7 +831,7 @@ const GOAL_DONE = {
 export function step(S, inputs, dt) {
   if (S.over || S.players.some((p) => p.choices && !p.away)) return;
   const list = Array.isArray(inputs) ? inputs : [inputs];
-  S.time += dt; if (!S.sea?.fight) S.left -= dt; // the sun waits while you fight a boss
+  S.time += dt; if (!S.sea || !Sea.still(S)) S.left -= dt; // on an island in the Campaign there is no clock
   S.players.forEach((p, i) => updatePlayer(S, p, list[i] || { x: 0, y: 0, attack: false }, dt));
   for (const b of [...S.blocks.values()]) updateBlock(S, b, dt);
   for (const m of [...S.mobs]) if (!m.dead) updateMob(S, m, dt);
@@ -843,8 +846,8 @@ export function step(S, inputs, dt) {
     }
   }
   const here = S.players.filter((p) => !p.away);
-  if (S.day && S.left > 5 && !S.over && !S.sea?.fight && here.length && here.every((p) => p.ready)) count(S, "early");
-  if (!S.over && (S.left <= 0 || S.day && !S.sea?.fight && here.length && here.every((p) => p.ready))) S.day ? startNight(S) : startDay(S);
+  if (S.day && S.left > 5 && !S.over && !(S.sea && Sea.still(S)) && here.length && here.every((p) => p.ready)) count(S, "early");
+  if (!S.over && (S.left <= 0 || S.day && !(S.sea && Sea.still(S)) && here.length && here.every((p) => p.ready))) S.day ? startNight(S) : startDay(S);
   if (S.xp >= xpNeed(S) && !S.over) { S.xp -= xpNeed(S); S.lvl++; for (const p of S.players) { p.owed++; offerUpgrade(S, p); } }
   while (!S.sea && S.goal < GOALS.length && GOAL_DONE[GOALS[S.goal][0]](S)) { S.goal++; emit(S, "goal"); }
 }
@@ -858,13 +861,12 @@ export function setAway(S, id, away) { const p = S.players[id]; if (!p) return; 
 const present = (S) => S.players.filter((p) => !p.away);
 
 /* ---------- Sending the whole game to another computer ---------- */
-export function pack(S) { return JSON.stringify({ ...S, chart: S.chart && Sea.packChart(S.chart), seen: [...S.seen], floor: [...S.floor.keys()], blocks: [...S.blocks.values()], events: [] }); }
+export function pack(S) { return JSON.stringify({ ...S, seen: [...S.seen], floor: [...S.floor.keys()], blocks: [...S.blocks.values()], events: [] }); }
 export function unpack(text) {
   const S = JSON.parse(text);
-  if (S.chart) S.chart = Sea.unpackChart(S.chart);
   if (S.sea) { S.sea.a ??= 0; S.sea.v ??= 0; S.sea.w ??= 0; S.sea.taken ||= {}; } // saved before the raft could turn
   S.seen = new Set(S.seen); S.floor = new Map(S.floor.map((k) => [k, 1])); S.blocks = new Map(S.blocks.map((b) => [key(b.x, b.y), b])); S.events = [];
-  return S;
+  if (S.sea) Sea.modernize(S); return S;
 }
 
 /* ---------- What the E key would do right now ---------- */

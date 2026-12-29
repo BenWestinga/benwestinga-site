@@ -1,67 +1,139 @@
-// The rules of the Campaign: sailing, islands, people, quests, secrets, bosses and special nights.
-// The raft always stays around (4.5, 4.5) and never turns: the world moves and turns around it.
+// The rules of the Campaign: sailing inside a level, islands, people, quests, secrets, bosses and special nights.
+// Every level is a small square of sea (levels.js). The raft always stays around (4.5, 4.5) and never turns: the world moves and turns around it.
 // S.sea.x and y say where that spot lies in the world, S.sea.a which way the front of the raft points (0 is north, clockwise).
 import { ITEMS, MONSTERS } from "./data.js";
-import { WORLD, START, CELL, ZONES, zoneAt, PARTS, WILD, PLACES, KEYS, RELICS, FACES, QUESTS, MAIN, TRADES, BOUNTIES, NIGHTS, EVENTS, onLand, natureOf, ringOf } from "./world.js";
-import { CENTER, key, roll, pick, weighted, emit, fail, have, canPay, pay, give, alive, heal, count, drop, spawnMonster, near as nearBlock, unlock } from "./sim.js";
+import { ZONES, PARTS, WILD, PLACES, KEYS, RELICS, FACES, SNAGS, QUESTS, MAIN, TRADES, BOUNTIES, NIGHTS, EVENTS, onLand, natureOf, ringOf, edge } from "./world.js";
+import { LEVELS } from "./levels.js";
+import { CENTER, key, roll, pick, weighted, emit, fail, have, canPay, pay, give, alive, heal, count, drop, spawnMonster, near as nearBlock, unlock, morning } from "./sim.js";
 
-export const DAY = 180, MAPSIZE = WORLD / CELL;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // From a spot next to the raft to the same spot in the world, and back.
 export function toWorld(S, x, y) { const s = S.sea, c = Math.cos(s.a), n = Math.sin(s.a), u = x - CENTER, v = y - CENTER; return { x: s.x + CENTER + u * c - v * n, y: s.y + CENTER + u * n + v * c }; }
 export function toLocal(S, x, y) { const s = S.sea, c = Math.cos(s.a), n = Math.sin(s.a), u = x - s.x - CENTER, v = y - s.y - CENTER; return { x: CENTER + u * c + v * n, y: CENTER - u * n + v * c }; }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const HINTS = [
-  "Fish first. Always fish first.", "Have you squeezed the duck? It is far to the south-east. Nobody squeezes the duck.", "A bell, a compass, a mask, a crown. Four empty places on one small rock, north-west in the dark.",
-  "After the night of the lanterns, look between the rust and the ice. Only that day.", "The frozen lady holds a key that does not belong to her. It fits a door deep in the green.",
-  "The clock wants wheels, cold and heat. Six, four and four.", "A radar hears two things that my eyes do not see.", "I count the signs: one line, two lines, three lines, four lines.", "Three spires sing. The sleeper hears them.", "I was here before you. I will be here after you. Do you have a biscuit?",
+  "Fish first. Always fish first.", "Have you squeezed the duck? It is far to the south-east, behind the thorns. Nobody squeezes the duck.", "A bell, a compass, a mask, a crown. Four empty places on one small rock, north-west in the dark.",
+  "Sail through the night of the lights, and look between the rust and the ice.", "The frozen lady holds a key that does not belong to her. It fits a door deep in the green.",
+  "The clock wants wheels, cold and heat. Six, four and four.", "A radar hears two things that my eyes do not see. Fire and powder open the other ways.", "I count the signs: one line, two lines, three lines, four lines.", "Three spires sing. The sleeper hears them.", "I was here before you. I will be here after you. Do you have a biscuit?",
 ];
 
 export function begin(S) {
-  S.chart = new Uint8Array(MAPSIZE * MAPSIZE);
   S.sea = {
-    x: START.x - CENTER, y: START.y - CENTER, a: 0, v: 0, w: 0, vx: 0, vy: 0, zone: "tropic", threat: 1, parts: {}, flags: {}, done: {}, quests: { m1: 1 }, counts: {}, kills: {}, taken: {}, camps: {}, found: {}, marks: [], faces: [],
-    night: "calm", sky: "clear", lantern: -1, event: null, merchant: { x: 330, y: 470, tx: 330, ty: 470 }, stranger: null, hint: 0, bounty: null, sold: {}, fight: null, beacon: "start", drift: 0, tick: 0, bolt: 2,
+    x: 0, y: 0, a: 0, v: 0, w: 0, vx: 0, vy: 0, zone: "tropic", threat: 1, parts: {}, flags: {}, done: {}, quests: { m1: 1 }, counts: {}, kills: {}, taken: {}, camps: {}, found: {}, faces: [],
+    night: "calm", sky: "clear", event: null, merchant: null, stranger: null, hint: 0, bounty: null, sold: {}, fight: null, drift: 0, tick: 0, bolt: 2,
+    level: "", clear: {}, trip: 0, spent: 0, room: 20, survived: 0, lowest: 1, again: false,
   };
-  S.left = S.long = DAY;
   S.blocks.set(key(4, 2), { id: S.nextId++, type: "helm", x: 4, y: 2, lvl: 1, hp: 200, max: 200, cd: 0, crop: null, by: 0, rot: 0 });
-  for (const [id, n, x, y] of [["wood", 2, 5.8, 5.6], ["wood", 1, 1.1, 6.9], ["coconut", 1, 8.3, 3.1], ["wood", 1, -1.5, .4], ["wood", 1, 9.6, 8.8], ["wood", 1, 6.7, -3.2], ["wood", 1, -4, -7], ["wood", 1, 11, -9], ["wood", 2, 3, -14]]) float(S, id, n, x, y);
-  look(S);
+  for (const [id, n, x, y] of [["wood", 2, 5.8, 5.6], ["wood", 1, 2.7, 6.2], ["coconut", 1, 2.6, 3.4]]) S.loot.push({ id: S.nextId++, item: id, n, x, y, z: 0, vx: 0, vy: 0, vz: 0, life: 1e9 });
+  enter(S, "coco");
 }
-const float = (S, item, n, x, y) => S.loot.push({ id: S.nextId++, item, n, x, y, z: 0, vx: 0, vy: 0, vz: 0, life: 1e9 });
+// Saved before the Campaign had levels: everything you had found is open.
+export function modernize(S) {
+  const s = S.sea; if (s.level) return; const f = s.flags;
+  Object.assign(s, { level: "", clear: {}, trip: S.night, spent: 0, room: 20, survived: 0, lowest: 1, again: false, event: null, merchant: null, stranger: null, camps: {}, taken: {}, fight: null }); delete S.chart; if (s.lantern > 0) f.lanternSeen = 1;
+  for (const id in s.found) if (LEVELS[id]) { s.clear[id] = 1; for (const t of LEVELS[id].goal.camps || []) f[`clear:${t}`] = 1; }
+  for (let i = 0; i < 9; i++) for (const l of Object.values(LEVELS)) if (s.clear[l.id]) { const known = (id) => LEVELS[id].from.some(known) || id === "coco" || s.clear[id]; if (l.from.length && !l.from.some((id) => s.clear[id])) { const id = l.from.find(known); if (id) s.clear[id] = 1; } }
+  enter(S, "coco");
+}
+
+/* ---------- The map: which levels are open, and going there ---------- */
+export const levelOf = (S) => LEVELS[S.sea.level];
+// hidden: not on the map. fog: you do not know it yet. locked: you need a ship part first. open, cleared.
+export function stateOf(S, id) {
+  const l = LEVELS[id], s = S.sea; if (s.clear[id]) return "cleared";
+  if (l.secret && !(l.secret === "radar" ? s.parts.radar : s.flags[l.secret])) return "hidden";
+  if (l.from.length && !l.from.some((f) => s.clear[f])) return "fog";
+  return l.needs && !s.parts[l.needs] ? "locked" : "open";
+}
+// How far you are in this level: a list of [what, have, need].
+export function goalsOf(S, id) {
+  const l = LEVELS[id], s = S.sea, g = l.goal, out = [], here = s.level === id;
+  if (g.nights) out.push([g.nights > 1 ? `Survive ${g.nights} nights` : "Survive the night", here ? Math.min(s.survived, g.nights) : 0, g.nights]);
+  if (g.camps) { const all = l.place.things.filter((t) => t.t === "camp" && g.camps.includes(t.id)), total = all.reduce((n, t) => n + guardsOf(S, t).length, 0), left = all.reduce((n, t) => n + (s.camps[t.id] ? 0 : here && s.awake?.[t.id] ? S.mobs.filter((m) => m.camp === t.id && !m.dead).length : guardsOf(S, t).length), 0); out.push(["Beat everybody who guards the island", total - left, total]); }
+  if (g.boss) out.push([`Beat ${MONSTERS[l.place.things.find((t) => t.id === g.boss).boss].name}`, s.done[g.boss] ? 1 : 0, 1]);
+  if (g.machine) out.push([`Open ${l.name}`, s.done[g.machine] ? 1 : 0, 1]);
+  if (g.talk) out.push([`Talk to ${l.place.things.find((t) => t.id === g.talk).name}`, s.flags[`met.${g.talk}`] ? 1 : 0, 1]);
+  if (g.open) out.push([g.open[0] === "bigDuck" ? "Find out what this is" : g.open.length > 1 ? "Open the chests" : "Open the chest", g.open.filter((t) => s.done[t]).length, g.open.length]);
+  return out;
+}
+// One star for clearing it, one when nothing is left to open, one for never dropping below half your health.
+export function starsOf(S, id) { const l = LEVELS[id], s = S.sea, c = s.clear[id]; if (!c) return [0, 0, 0]; return [1, l.night ? (c & 4 ? 1 : 0) : l.chests.every((t) => s.done[t]) ? 1 : 0, c & 2 ? 1 : 0]; }
+const guardsOf = (S, t) => S.sea.flags[`clear:${t.id}`] ? t.guards.slice(0, Math.ceil(t.guards.length / 2)) : t.guards;
+// Why you cannot leave right now, or nothing.
+export const stuck = (S) => S.sea.fight ? "Not during a fight" : !S.day ? "Not in the middle of the night" : S.mobs.some((m) => m.mad > 0 || m.chase) ? "Not while they are attacking!" : S.players.some((p) => p.down && !p.away) ? "Wait until you are awake" : "";
+export function travel(S, p, id, again) {
+  if (!Object.hasOwn(LEVELS, id)) return; const state = stateOf(S, id), no = stuck(S); if (no) return fail(S, p, no);
+  if (state === "locked") return fail(S, p, `You need a ${PARTS[LEVELS[id].needs].name}`); if (state !== "open" && state !== "cleared") return;
+  const from = levelOf(S); if (from) count(S, "sailed", Math.round(dist(from, LEVELS[id])));
+  enter(S, id, !!again); emit(S, "travel", { id, name: LEVELS[id].name });
+}
+// The raft arrives. again: you want everybody who guards this place back, for a better result.
+export function enter(S, id, again = false) {
+  const s = S.sea, l = LEVELS[id], p = l.place, r = p ? p.r * 1.25 : 0, half = Math.max(...[...S.floor.keys()].map((k) => { const [x, y] = k.split(","); return Math.max(Math.abs(+x + .5 - CENTER), Math.abs(+y + .5 - CENTER)); })) + .5, before = s.clear[id];
+  if (s.level && s.spent > 45) newTrip(S); // hopping to and fro does not make your plants grow
+  Object.assign(s, { level: id, zone: l.zone, a: 0, v: 0, w: 0, vx: 0, vy: 0, fight: null, event: null, stranger: null, merchant: null, survived: 0, lowest: 1, spent: 0, again, awake: {}, told: "", lost: 0, tick: 0, room: p ? r + half * 2 + 11 : half + 9, x: l.x - CENTER, y: l.y + (p ? r + half + 6 : 0) - CENTER });
+  S.mobs = []; S.shots = []; S.loot = S.loot.filter((o) => S.floor.has(key(o.x, o.y))); S.day = true; S.boss = null;
+  S.long = 100; S.left = l.night ? l.long || 60 : 45 + (l.x * 7 + l.y * 3) % 45; if (l.night) S.long = S.left;
+  for (const q of S.players) { q.steer = q.ready = false; q.fish = 0; if (!S.floor.has(key(q.x, q.y))) { q.x = CENTER + (q.id ? .8 : 0); q.y = CENTER + .5; } }
+  s.threat = ZONES[l.zone].level + (l.hard || 0); s.night = l.night || "calm";
+  if (!s.flags[`zone.${l.zone}`]) { s.flags[`zone.${l.zone}`] = 1; if (l.zone !== "tropic") count(S, "zones"); }
+  if (!p) return;
+  if (!s.found[id]) { s.found[id] = 1; count(S, "places"); if (p.hidden) count(S, "hiddenPlaces"); S.xp += 6 + ZONES[l.zone].level * 4; }
+  // Everybody you beat here stays away, most of the time.
+  for (const t of p.things) { if (t.t === "camp") { if (s.flags[`clear:${t.id}`] && !again && roll(S, "sea") > .25) s.camps[t.id] = 1; else delete s.camps[t.id]; } if (again && t.t === "altar") delete s.done[t.id]; }
+  const kind = l.goal.talk ? "home" : before ? "calm" : "new", spot = (from) => { for (let i = 0; i < 40; i++) { const a = roll(S, "sea") * 6.28, d = from + roll(S, "sea") * (s.room - from - 3), x = l.x + Math.cos(a) * d, y = l.y + Math.sin(a) * d; if (Math.abs(x - l.x) < s.room - 3 && Math.abs(y - l.y) < s.room - 3 && Math.hypot(x - s.x - CENTER, y - s.y - CENTER) > half + 6) return { x, y }; } return null; };
+  if (again || p.reef || s.trip < 3) return;
+  if (kind !== "new" && roll(S, "sea") < .3) s.merchant = spot(r + 4);
+  if (kind === "calm" && s.trip > 3 && roll(S, "sea") < .25) { s.stranger = id; s.hint = Math.floor(roll(S, "sea") * 99); }
+  const what = weighted(S, "sea", [["", 60], ["ship", 14], ["treasure", 12], ["whale", 6], ["raid", kind === "home" && before && s.trip > 4 ? 25 : 0]]); if (!what || s.merchant) return;
+  if (what === "raid") { delete s.camps.raid; s.event = { kind: what, place: id, x: l.x, y: l.y }; }
+  else if (what === "treasure") { const a = 1.2 + roll(S, "sea") * .8, d = edge(p, a) * .86; s.event = { kind: what, x: l.x + Math.cos(a) * d, y: l.y + Math.sin(a) * d }; }
+  else { const at = spot(r + 5); if (at) s.event = { kind: what, ...at, a: roll(S, "sea") * 6.28 }; }
+  if (s.event) emit(S, "news", { text: EVENTS[what].name, small: EVENTS[what].text || "" });
+}
+// Time passes while you sail from one island to the next: plants grow, goods change, and the sea brings new things.
+function newTrip(S) {
+  const s = S.sea; s.trip++; s.sold = {}; s.sky = weighted(S, "sea", [["clear", 5], ["rain", 2], ["wind", 2]]);
+  if (s.sky === "rain") for (const b of S.blocks.values()) if (b.crop?.days > 0) b.crop.days--;
+  for (const id in s.taken) if (s.taken[id] <= s.trip) delete s.taken[id];
+  if (!s.bounty || s.bounty.paid || s.bounty.until <= s.trip) { const mine = BOUNTIES.filter(([who]) => zoneNow(S).mobs.includes(who) || MONSTERS[who].look === "pirate"), [who, many] = pick(S, "sea", mine); s.bounty = { who, n: many, have: 0, paid: 0, until: s.trip + 6 }; }
+  morning(S);
+}
+// Did you just clear this level?
+function judge(S) {
+  const s = S.sea, l = levelOf(S); if (s.told === l.id || !goalsOf(S, l.id).every(([, a, b]) => a >= b)) return;
+  const first = !s.clear[l.id], fought = first || s.again || l.night; s.told = l.id; if (!fought) return;
+  s.clear[l.id] = (s.clear[l.id] || 0) | 1 | (s.lowest >= .5 ? 2 : 0) | (l.night && !s.lost ? 4 : 0); s.again = false;
+  const fresh = first ? Object.keys(LEVELS).filter((id) => LEVELS[id].from.includes(l.id) && stateOf(S, id) !== "hidden") : [];
+  if (first) S.xp += 14 + ZONES[l.zone].level * 8; count(S, "levels", first ? 1 : 0);
+  emit(S, "cleared", { id: l.id, name: l.name, first, fresh });
+}
 
 /* ---------- Which places are close, and what stands there ---------- */
-const caches = new WeakMap();
-const HARD = { npc: .35, chest: .5, gate: 1, machine: .8, altar: 1.05, beacon: .55, stone: .5, totem: .5, poke: .7, board: .4 };
+const caches = new WeakMap(); // the place of this level for each game
+const HARD = { npc: .35, chest: .5, gate: 1, machine: .8, altar: 1.05, beacon: .55, stone: .5, totem: .5, poke: .7, board: .4, snag: 1 };
 export const zoneNow = (S) => ZONES[S.sea.zone];
-export function visible(S, p) {
-  if (p.hidden === "radar") return !!S.sea.parts.radar;
-  if (p.hidden === "lantern") return S.day && S.sea.lantern === S.night;
-  return true;
-}
 export const MERCHANT = { hi: ["Ahoy! A customer! Or a pirate. I take both.", "You again! The wind likes us."], ask: [["What do you sell?", "Everything is for sale. Except the boat. And me."], ["Where are you going?", "Where the wind goes. The wind has no idea either."]] };
 function barge(S, c) { // the merchant's boat is a small place that moves
   const m = S.sea.merchant; c.barge ||= { id: "barge", name: "Merchant barge", barge: 1, r: 3.4, x: 0, y: 0, things: [{ t: "npc", id: "merchant", who: "merchant", name: "Salty Gus", look: "fisher", x: 0, y: -.6, ...MERCHANT, trades: ["here"] }] };
   c.barge.x = m.x; c.barge.y = m.y; return c.barge;
 }
-// All places close to the raft that exist right now.
+// The island of this level, and the merchant when he is here.
 export function nearPlaces(S) {
   const s = S.sea; let c = caches.get(S);
-  if (!c) caches.set(S, c = { x: 1e9, y: 1e9, list: [] });
-  if (Math.abs(c.x - s.x) + Math.abs(c.y - s.y) > 3) { c.x = s.x; c.y = s.y; c.list = Object.values(PLACES).filter((p) => Math.hypot(p.x - s.x - CENTER, p.y - s.y - CENTER) < 62 + p.r); }
-  const boat = barge(S, c);
-  return [...c.list.filter((p) => visible(S, p)), ...(Math.hypot(boat.x - s.x - CENTER, boat.y - s.y - CENTER) < 60 ? [boat] : [])];
+  if (!c || c.level !== s.level) caches.set(S, c = { level: s.level, list: levelOf(S)?.place ? [levelOf(S).place] : [] });
+  return s.merchant ? [...c.list, barge(S, c)] : c.list;
 }
 const RAID = (level) => ["raider", "raider", "gunner", ...(level >= 4 ? ["raider"] : []), ...(level >= 8 ? ["brute"] : []), ...(level >= 12 ? ["hunter"] : [])];
 export function thingsOf(S, p) {
   const f = S.sea.flags, e = S.sea.event, list = p.things.filter((t) => (!t.when || f[t.when]) && !(t.until && f[t.until]) && !(t.t === "dig" && !f[t.needs]));
   if (S.sea.stranger === p.id) list.push({ t: "npc", id: "stranger", who: "stranger", look: "stranger", name: "A stranger", x: p.r * .45, y: p.r * .4, hi: ["…"], ask: [["Who are you?", "…"], ["Do you know something?", HINTS[S.sea.hint % HINTS.length]]] });
-  if (e?.kind === "raid" && e.place === p.id) list.push({ t: "camp", id: "raid", x: 0, y: .5, guards: RAID(ZONES[zoneAt(p.x, p.y)].level) });
+  if (e?.kind === "raid" && e.place === p.id) list.push({ t: "camp", id: "raid", x: 0, y: .5, guards: RAID(zoneNow(S).level) });
   return list;
 }
 function solidAt(S, p, x, y, r = 0) { // x and y in world coordinates
   for (const t of thingsOf(S, p)) {
-    if (t.t === "gate" ? !S.sea.done[t.id] : t.r || HARD[t.t]) if (Math.hypot(p.x + t.x - x, p.y + t.y - y) < (t.t === "deco" ? t.r : HARD[t.t]) + r) return true;
+    if (["gate", "snag"].includes(t.t) ? !S.sea.done[t.id] : t.r || HARD[t.t]) if (Math.hypot(p.x + t.x - x, p.y + t.y - y) < (t.t === "deco" ? t.r : HARD[t.t]) + r) return true;
     if (t.ring) for (const q of p.rings?.[t.id] || (p.rings = { ...p.rings, [t.id]: ringOf(p, t) })[t.id]) if (Math.hypot(p.x + q.x - x, p.y + q.y - y) < .5 + r) return true;
   }
   if (!p.barge) for (const n of natureOf(p).wild) if (WILD[n.type] && Math.abs(n.x - x) < 1.2 && Math.abs(n.y - y) < 1.2 && Math.hypot(n.x - x, n.y - y) < WILD[n.type] + r) return true;
@@ -110,18 +182,14 @@ function touching(S, x, y, turn) { // how many planks lie on land when the raft 
   }
   return hits;
 }
-const mayEnter = (S, zone) => { const z = ZONES[zone]; return (!z.needs || S.sea.parts[z.needs]) && (!z.flag || S.sea.flags[z.flag]); };
 function trySail(S, dx, dy, da = 0) {
-  const s = S.sea, x = s.x + dx, y = s.y + dy, cx = x + CENTER, cy = y + CENTER, zone = zoneAt(cx, cy);
-  if (cx < 14 || cy < 14 || cx > WORLD - 14 || cy > WORLD - 14) { stop(S, "Here be nothing. This is the end of the sea."); return false; }
-  if (zone !== s.zone && !mayEnter(S, zone)) { stop(S, ZONES[zone].stop); return false; }
+  const s = S.sea, l = levelOf(S), x = s.x + dx, y = s.y + dy, ox = Math.abs(x + CENTER - l.x), oy = Math.abs(y + CENTER - l.y), edge = s.room - 5;
+  if (ox > edge && ox > Math.abs(s.x + CENTER - l.x) || oy > edge && oy > Math.abs(s.y + CENTER - l.y)) { stop(S, "The mist is too thick here. Open your map to sail on"); return false; }
   const now = touching(S, x, y, s.a + da);
   if (now && now >= touching(S, s.x, s.y, s.a)) return false;
-  shift(S, dx, dy, da);
-  if (zone !== s.zone) { s.zone = zone; emit(S, "zone", { zone }); if (!s.flags[`zone.${zone}`]) { s.flags[`zone.${zone}`] = 1; count(S, "zones"); } }
-  return true;
+  shift(S, dx, dy, da); return true;
 }
-function stop(S, text) { if ((S.sea.told || 0) < S.time) { S.sea.told = S.time + 4; for (const p of alive(S)) emit(S, "no", { who: p.id, text }); emit(S, "bump", {}); } }
+function stop(S, text) { if ((S.sea.warned || 0) < S.time) { S.sea.warned = S.time + 4; for (const p of alive(S)) emit(S, "no", { who: p.id, text }); emit(S, "bump", {}); } }
 // Everything that is not on the raft keeps its place in the world. What sits on the deck comes along, and so does a monster that is after you.
 const aboard = (S, o) => S.floor.has(key(o.x, o.y)) || o.chase && Math.hypot(o.x - CENTER, o.y - CENTER) < 9;
 function shift(S, dx, dy, da) {
@@ -153,58 +221,21 @@ function sail(S, inputs, dt) {
     const fast = Math.hypot(s.vx, s.vy), x = trySail(S, s.vx * dt, 0), y = !x && trySail(S, 0, s.vy * dt); if (fast > 2.5) emit(S, "bump", { hard: 1 });
     if (!x) s.vx = 0; if (!y) s.vy = 0; s.v = Math.min(s.v, Math.max(0, s.vx * hx + s.vy * hy));
   }
-  if (s.drift > 7) { s.drift = 0; flotsam(S); boarders(S); }
-}
-function flotsam(S) { // something floats by
-  const s = S.sea; if (S.loot.length > 40 || roll(S, "sea") > .9) return;
-  const x = CENTER + (roll(S, "sea") - .5) * 26, y = CENTER - 24, zone = zoneNow(S); if (landUnder(S, x, y)) return;
-  const special = { mist: "pearl", scrap: "gearwheel", marsh: "spore", ice: "frost", fire: "ember", abyss: "ink" }[s.zone], id = weighted(S, "sea", [["wood", 7], ["coconut", 1], ["fish", 1], ["slime", 1.5], ...(zone.level >= 4 ? [["iron", 1.5]] : []), ...(zone.level >= 8 ? [["gold", 1.5]] : []), ...(special ? [[special, 1.5]] : [])]);
-  float(S, id, id === "wood" ? 2 : 1, x, y);
+  if (s.drift > 7) { s.drift = 0; boarders(S); }
 }
 function boarders(S) { // now and then something swims up to a sailing raft, so you are never quite safe at the wheel
-  const s = S.sea; s.calm = (s.calm ?? 30) - 1; if (s.calm > 0 || S.night < 1 || S.left < 15 || s.fight || S.mobs.some((m) => m.chase)) return;
-  s.calm = 34 + Math.floor(roll(S, "sea") * 24); // two, and weaker than at night
+  const s = S.sea; s.calm = (s.calm ?? 14) - 1; if (s.calm > 0 || s.trip < 2 || s.fight || !levelOf(S).place || S.mobs.some((m) => m.chase)) return;
+  s.calm = 12 + Math.floor(roll(S, "sea") * 12); // two, and weaker than at night
   for (let i = 0; i < 2; i++) Object.assign(spawnMonster(S, pick(S, "sea", zoneNow(S).mobs), "normal", CENTER + (roll(S, "sea") - .5) * 9, CENTER - 8, Math.ceil(s.threat * .6)), { chase: 35 });
   emit(S, "boarders", {});
 }
-export const netted = (S, l) => ITEMS[l.item].kind === "mat" && l.life > 1e6 && [...S.blocks.values()].some((b) => b.type === "driftNet" && Math.hypot(b.x + .5 - l.x, b.y + .5 - l.y) < 3 + b.lvl);
-
-/* ---------- The chart ---------- */
-export const sight = (S) => ((S.sea.parts.telescope ? 36 : 24) + (S.sea.parts.radar ? 14 : 0)) * (zoneNow(S).fog > .6 || zoneNow(S).dark ? .7 : 1);
-// Draws what you can see on the chart. The second player's computer does this by itself too.
-export function look(S) {
-  const r = sight(S), cx = S.sea.x + CENTER, cy = S.sea.y + CENTER, n = Math.ceil(r / CELL); let fresh = 0;
-  for (let j = Math.floor(cy / CELL) - n; j <= cy / CELL + n; j++) for (let i = Math.floor(cx / CELL) - n; i <= cx / CELL + n; i++) {
-    if (i < 0 || j < 0 || i >= MAPSIZE || j >= MAPSIZE || S.chart[j * MAPSIZE + i] || Math.hypot((i + .5) * CELL - cx, (j + .5) * CELL - cy) > r) continue;
-    S.chart[j * MAPSIZE + i] = 1; fresh++;
-  }
-  return fresh;
-}
-function discover(S) {
-  const s = S.sea, cx = s.x + CENTER, cy = s.y + CENTER, r = sight(S);
-  for (const p of nearPlaces(S)) {
-    if (s.found[p.id] || p.barge || Math.hypot(p.x - cx, p.y - cy) > p.r + (p.hidden === 1 ? 9 : r * .7)) continue;
-    s.found[p.id] = 1; count(S, "places"); if (p.hidden) count(S, "hiddenPlaces"); S.xp += 6 + zoneNow(S).level * 4; emit(S, "found", { id: p.id, name: p.name });
-  }
-}
-export const packChart = (c) => { let t = ""; for (let i = 0; i < c.length; i += 4) t += (c[i] | c[i + 1] << 1 | c[i + 2] << 2 | c[i + 3] << 3).toString(16); return t; };
-export const unpackChart = (t) => { const c = new Uint8Array(MAPSIZE * MAPSIZE); for (let i = 0; i < t.length; i++) { const v = parseInt(t[i], 16); for (let k = 0; k < 4; k++) c[i * 4 + k] = v >> k & 1; } return c; };
-export function mark(S, x, y, kind) { // click again on a marker to take it away
-  const m = S.sea.marks, old = m.findIndex((o) => Math.hypot(o[0] - x, o[1] - y) < 9);
-  if (old >= 0) m.splice(old, 1); else if (m.length < 30) m.push([Math.round(clamp(x, 0, WORLD)), Math.round(clamp(y, 0, WORLD)), clamp(kind | 0, 0, 4)]);
-}
-
 /* ---------- Guards: they live somewhere and leave you alone until you come close ---------- */
 function guards(S) {
-  const s = S.sea, team = alive(S).map((q) => toWorld(S, q.x, q.y)), far = (p, r) => !team.some((q) => dist(p, q) < r + p.r);
-  for (const p of nearPlaces(S)) {
-    const away = far(p, 34); if (away && far(p, 46)) { if (S.mobs.some((m) => m.at === p.id && !m.altar)) S.mobs = S.mobs.filter((m) => m.at !== p.id || m.altar); continue; }
-    if (away) continue;
-    for (const t of thingsOf(S, p)) {
-      if (t.t !== "camp" || s.camps[t.id] > S.night || S.mobs.some((m) => m.camp === t.id)) continue;
-      const lvl = Math.max(1, ZONES[zoneAt(p.x, p.y)].level + Math.min(3, Math.floor(S.night / 8)));
-      t.guards.forEach((type, i) => { const a = i / t.guards.length * 6.28, home = [p.x + t.x + Math.cos(a) * 1.7, p.y + t.y + Math.sin(a) * 1.7], at = toLocal(S, ...home), m = spawnMonster(S, type, i === 3 ? "large" : "normal", at.x, at.y, lvl); Object.assign(m, { home, camp: t.id, at: p.id, mad: 0 }); });
-    }
+  const s = S.sea, p = levelOf(S).place; if (!p) return;
+  for (const t of thingsOf(S, p)) {
+    if (t.t !== "camp" || s.camps[t.id] || (s.awake ||= {})[t.id]) continue; s.awake[t.id] = 1;
+    const lvl = ZONES[levelOf(S).zone].level + (levelOf(S).hard || 0);
+    guardsOf(S, t).forEach((type, i, all) => { const a = i / all.length * 6.28, far = 1.7 + (i % 3) * Math.min(1.6, p.r * .16), home = [p.x + t.x + Math.cos(a) * far, p.y + t.y + Math.sin(a) * far], at = toLocal(S, ...home), m = spawnMonster(S, type, i === 3 ? "large" : "normal", at.x, at.y, lvl); Object.assign(m, { home, camp: t.id, at: p.id, mad: 0 }); });
   }
 }
 export function idle(S, m, dt) { // true = nothing to fight, so walk around at home
@@ -229,7 +260,7 @@ export function killed(S, m) {
   if (m.chase) count(S, "boarders");
   if (m.altar) { s.fight = null; s.done[m.altar] = 1; s.flags[`boss.${m.type}`] = 1; count(S, "seaBosses"); if (MONSTERS[m.type].secret) count(S, "secrets"); }
   if (m.camp && !S.mobs.some((o) => o.camp === m.camp && o !== m && !o.dead)) {
-    s.camps[m.camp] = S.night + 4; count(S, "camps");
+    s.camps[m.camp] = 1; if (m.camp !== "raid") s.flags[`clear:${m.camp}`] = 1; count(S, "camps");
     if (m.camp === "raid") { s.event = null; count(S, "raids"); for (const id of ["iron", "iron", "gold"]) drop(S, m, id, 2); emit(S, "news", { text: "The raiders are gone", small: "The people here will remember this" }); return; }
     const t = PLACES[m.at]?.things.find((q) => q.id === m.camp); if (t?.flag) s.flags[t.flag] = 1;
     emit(S, "news", { text: "All clear", small: PLACES[m.at]?.name || "" });
@@ -243,7 +274,7 @@ function gather(S) { // you pick things up by walking over them; after a few day
     if (S.floor.has(key(p.x, p.y))) continue; const w = toWorld(S, p.x, p.y);
     for (const q of nearPlaces(S)) {
       if (q.barge || dist(q, w) > q.r * 1.3 + 1) continue;
-      for (const f of natureOf(q).finds) if (lies(S, f) && Math.hypot(f.x - w.x, f.y - w.y) < .75) { S.sea.taken[f.id] = S.night + 2; give(S, f.item, f.n, p); count(S, "beach", f.n); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: f.item, n: f.n }); }
+      for (const f of natureOf(q).finds) if (lies(S, f) && Math.hypot(f.x - w.x, f.y - w.y) < .75) { S.sea.taken[f.id] = S.sea.trip + 3; give(S, f.item, f.n, p); count(S, "beach", f.n); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: f.item, n: f.n }); }
     }
   }
 }
@@ -251,7 +282,7 @@ export const catchOf = (S) => { const id = { mist: "pearl", abyss: "ink", ice: "
 
 /* ---------- People, chests, machines ---------- */
 const reach = (t) => (t.t === "deco" ? 0 : HARD[t.t] || .2) + 1.15;
-const VERB = { npc: (t) => `Talk to ${t.name}`, chest: () => "Open the chest", gate: () => "Open the door", machine: (t) => `Look at the ${t.name.toLowerCase()}`, altar: () => "Look closer", beacon: () => "Light the beacon", stone: () => "Read", note: () => "Read the note", dig: () => "Dig here", totem: (t) => `Turn the face: ${t.sign.toLowerCase()}`, poke: () => "Squeeze", board: () => "Read the board" };
+const VERB = { npc: (t) => `Talk to ${t.name}`, chest: () => "Open the chest", gate: () => "Open the door", machine: (t) => `Look at the ${t.name.toLowerCase()}`, altar: () => "Look closer", beacon: () => "Light the beacon", stone: () => "Read", note: () => "Read the note", dig: () => "Dig here", totem: (t) => `Turn the face: ${t.sign.toLowerCase()}`, poke: () => "Squeeze", board: () => "Read the board", snag: (t) => `Look at the ${SNAGS[t.look].name.toLowerCase()}` };
 function reachable(S, p) { // the closest thing you can use
   const s = S.sea, { x: wx, y: wy } = toWorld(S, p.x, p.y); let best = null, least = 9;
   for (const q of nearPlaces(S)) {
@@ -269,7 +300,7 @@ export function focus(S, p) {
   if (p.steer) return { kind: "steer", text: "Let go of the wheel", x: p.x, y: p.y, h: 2.1 };
   const r = reachable(S, p);
   if (r) return { kind: "touch", id: r.t.id, thing: r.t, text: r.t.t === "event" ? r.place.kind === "ship" ? "Help the ship" : "Grab the treasure" : VERB[r.t.t](r.t), ...toLocal(S, r.place.x + r.t.x, r.place.y + r.t.y), h: { machine: 2.2, altar: 1.6, npc: 1.8 }[r.t.t] || 1.4 };
-  const b = nearHelm(S, p); if (b && !S.sea.fight) return { kind: "steer", text: S.day ? "Sail" : "You cannot sail at night", x: b.x + .5, y: b.y + .5, h: 1.9 };
+  const b = nearHelm(S, p); if (b && !S.sea.fight && (levelOf(S).place || !S.day)) return { kind: "steer", text: S.day ? levelOf(S).place ? "Sail" : "Open the map to sail on" : "You cannot sail at night", x: b.x + .5, y: b.y + .5, h: 1.9 };
   return null;
 }
 export const findThing = (id) => { for (const p of Object.values(PLACES)) { const t = p.things.find((q) => q.id === id); if (t) return t; } return null; };
@@ -302,11 +333,16 @@ export function touch(S, p, id, yes) {
     return;
   }
   if (t.t === "poke") { const n = s.counts[t.id] = (s.counts[t.id] || 0) + 1; emit(S, "squeak", { x: p.x, y: p.y }); if (n >= t.n) { s.done[t.id] = 1; flag(S, t.flag); secret(S); emit(S, "news", { text: "Squeak", small: "The duck is proud of you" }); } return; }
+  if (t.t === "snag") {
+    const n = SNAGS[t.look], id = n.items.find((k) => have(S, k) > 0), gear = n.gear.find((k) => S.gear[k]);
+    if (!yes) return emit(S, "talk", { who: p.id, id: t.id }); if (!id && !gear) return fail(S, p, "You have nothing for this yet");
+    if (!gear) pay(S, { [id]: 1 }); s.done[t.id] = 1; s.flags[t.opens] = 1; count(S, "snags"); emit(S, "boom", { x: p.x + p.fx, y: p.y + p.fy, radius: 1.4 }); return emit(S, "news", { text: "A new place on your map", small: n.done });
+  }
   if (t.t === "dig") { emit(S, "place", { x: p.x + p.fx, y: p.y + p.fy, block: "planter" }); return open(S, p, t); }
   if (t.t === "chest") { const no = missing(S, t); if (no) return say("A locked chest", no); emit(S, "opened", { x: p.x, y: p.y }); return open(S, p, t); }
   if (t.t === "beacon") {
     if (t.needs && !s.flags[t.needs]) return say("A cold beacon", t.needs.startsWith("boss.") ? `The wood is wet. It will only burn when ${MONSTERS[t.needs.slice(5)].name} is gone.` : "The wood is wet. Something here has to work first.");
-    s.done[t.id] = 1; s.beacon = t.id.slice(7); for (const q of alive(S)) heal(q, 999); count(S, "beacons"); return emit(S, "checkpoint", { name: r.place.name });
+    s.done[t.id] = 1; for (const q of alive(S)) heal(q, 999); count(S, "beacons"); return emit(S, "checkpoint", { name: r.place.name });
   }
   if (t.t === "machine") {
     if (t.needs && !s.flags[t.needs]) return say(t.name, t.hint);
@@ -318,10 +354,9 @@ export function touch(S, p, id, yes) {
   if (t.t === "altar") {
     if (t.needs && !s.flags[t.needs]) return say(t.name, t.hint);
     if (t.relics && !t.relics.every((k) => s.flags[`relic.${k}`])) return say(t.name, t.hint);
-    if (!S.day) return say(t.name, "It only wakes up by day.");
     if (s.fight) return;
     if (!yes) return emit(S, "talk", { who: p.id, id: t.id });
-    const home = [r.place.x + t.x, r.place.y + t.y], at = toLocal(S, ...home), m = spawnMonster(S, t.boss, "normal", at.x, at.y, ZONES[zoneAt(r.place.x, r.place.y)].level); // no surprises: you chose this fight
+    const home = [r.place.x + t.x, r.place.y + t.y], at = toLocal(S, ...home), m = spawnMonster(S, t.boss, "normal", at.x, at.y, zoneNow(S).level); // no surprises: you chose this fight
     Object.assign(m, { home, altar: t.id, at: r.place.id, mad: 1e9, stun: 1.6 }); s.fight = { name: m.name };
     emit(S, "boss", { name: m.name });
   }
@@ -342,11 +377,11 @@ function helpOut(S, p, e, yes) {
 const npcNear = (S, p, id) => { const r = reachable(S, p); return r?.t.id === id ? r.t : null; };
 export function deals(S, t) { // four offers a day, each three times
   const tier = t.trades?.[0] === "here" ? { abyss: "fire" }[S.sea.zone] || S.sea.zone : t.trades?.[0], all = TRADES[tier] || [];
-  return Array.from({ length: Math.min(4, all.length) }, (_, i) => { const n = (S.night * 3 + i * (all.length > 6 ? 3 : 1) + (all.length > 6 ? 0 : S.night)) % all.length, id = `${tier}:${n}`; return { id, give: all[n][0], get: all[n][1], left: 3 - (S.sea.sold[id] || 0) }; });
+  return Array.from({ length: Math.min(4, all.length) }, (_, i) => { const day = S.sea.trip, n = (day * 3 + i * (all.length > 6 ? 3 : 1) + (all.length > 6 ? 0 : day)) % all.length, id = `${tier}:${n}`; return { id, give: all[n][0], get: all[n][1], left: 3 - (S.sea.sold[id] || 0) }; });
 }
 export function trade(S, p, id, i) {
   const t = npcNear(S, p, id), d = t && deals(S, t)[i]; if (!d) return;
-  if (d.left <= 0) return fail(S, p, "Sold out until tomorrow");
+  if (d.left <= 0) return fail(S, p, "Sold out. Come back later");
   if (!canPay(S, d.give)) return fail(S, p, "You do not have that");
   pay(S, d.give); for (const [k, n] of Object.entries(d.get)) give(S, k, n, p);
   S.sea.sold[d.id] = (S.sea.sold[d.id] || 0) + 1; S.sea.counts.trades = (S.sea.counts.trades || 0) + 1; count(S, "trades"); emit(S, "craft", { who: p.id, item: Object.keys(d.get)[0], n: 1 });
@@ -383,7 +418,7 @@ export function part(S, p, id) {
   if (!Object.hasOwn(PARTS, id) || S.sea.parts[id]) return;
   if (!nearBlock(S, p, "table")) return fail(S, p, "Stand next to a Crafting Table");
   const cost = partCost(S, id); if (!canPay(S, cost)) return fail(S, p, "Not enough materials");
-  pay(S, cost); S.sea.parts[id] = 1; count(S, "parts"); look(S); emit(S, "part", { id, name: PARTS[id].name, x: p.x, y: p.y });
+  pay(S, cost); S.sea.parts[id] = 1; count(S, "parts"); emit(S, "part", { id, name: PARTS[id].name, x: p.x, y: p.y });
 }
 // Collect a bounty: also through "touch", with the id of the board.
 export function bounty(S, p) {
@@ -391,40 +426,24 @@ export function bounty(S, p) {
   b.paid = 1; const lvl = S.sea.threat; count(S, "bounties"); for (const [id, n] of [["gold", 2 + Math.floor(lvl / 4)], ["iron", 3]]) { give(S, id, n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: id, n }); }
 }
 
-/* ---------- Nights, weather and things that happen ---------- */
+/* ---------- Nights ---------- */
 export const kinds = (S) => [...zoneNow(S).mobs, ...(S.sea.night === "invasion" ? ["raider", "raider"] : [])];
-export function waveAt(S) { const team = alive(S), p = team[Math.floor(roll(S, "sea") * team.length)], r = S.sea.night === "fog" ? 8 : 11; return p && ashore(S, p) ? { x: p.x, y: p.y, r: 9 } : { x: CENTER, y: CENTER, r }; }
-export const pace = (S) => Math.max(.6, 4 - S.sea.threat * .1 - S.night * .09) / (NIGHTS[S.sea.night].rate || 1);
+export const waveAt = (S) => ({ x: CENTER, y: CENTER, r: S.sea.night === "fog" ? 8 : 11 });
+export const pace = (S) => Math.max(.7, 3.9 - S.sea.threat * .17) / (NIGHTS[S.sea.night].rate || 1);
+export const nightTime = (S) => 34 + S.sea.threat * 3;
 export function dusk(S) { Object.assign(S.sea, { v: 0, w: 0, vx: 0, vy: 0, bolt: 3 }); }
-const spotNear = (S, min, max) => { for (let i = 0; i < 40; i++) { const a = roll(S, "sea") * 6.28, d = min + roll(S, "sea") * (max - min), x = S.sea.x + CENTER + Math.cos(a) * d, y = S.sea.y + CENTER + Math.sin(a) * d; if (x > 25 && y > 25 && x < WORLD - 25 && y < WORLD - 25 && mayEnter(S, zoneAt(x, y)) && !Object.values(PLACES).some((p) => Math.hypot(p.x - x, p.y - y) < p.r + 9)) return { x, y }; } return null; };
 export function dawn(S) {
-  const s = S.sea, was = s.night, n = S.night + 1;
-  count(S, `night.${was}`); if (was === "lantern") { s.lantern = S.night; unlock(S, "moonLamp"); emit(S, "news", { text: "The lights are gone", small: "But something new lies out there. Only today." }); }
-  if (s.sky === "rain") for (const b of S.blocks.values()) if (b.crop?.days > 0) b.crop.days--;
-  s.night = n % 6 === 0 ? "lantern" : weighted(S, "sea", Object.entries(NIGHTS).filter(([, k]) => k.odds && (k.from || 0) <= n).map(([id, k]) => [id, k.odds]));
-  s.sky = weighted(S, "sea", [["clear", 5], ["rain", 2], ["wind", 2]]); s.sold = {};
-  for (const id in s.taken) if (s.taken[id] <= S.night) delete s.taken[id];
-  const quiet = Object.keys(s.found).map((id) => PLACES[id]).filter((p) => !p.hidden && !p.reef && !p.things.some((t) => t.t === "camp" || t.t === "altar"));
-  s.stranger = S.night > 3 && quiet.length && roll(S, "sea") < .6 ? pick(S, "sea", quiet).id : null; s.hint = Math.floor(roll(S, "sea") * 99);
-  if (!s.bounty || s.bounty.paid || s.bounty.until <= S.night) { const mine = BOUNTIES.filter(([who]) => zoneNow(S).mobs.includes(who) || MONSTERS[who].look === "pirate"), [who, many] = pick(S, "sea", mine); s.bounty = { who, n: many, have: 0, paid: 0, until: S.night + 4 }; }
-  const to = spotNear(S, 25, 70); if (to) Object.assign(s.merchant, { tx: to.x, ty: to.y });
-  if (s.merchant && Math.hypot(s.merchant.x - s.x, s.merchant.y - s.y) > 130 && to) Object.assign(s.merchant, to);
-  if (s.event?.until <= S.night) s.event = null;
-  if (!s.event && S.night > 2 && roll(S, "sea") < .62) {
-    const kind = weighted(S, "sea", [["raid", quiet.length ? 2 : 0], ["ship", 2], ["treasure", 2], ["whale", 1.2]]), at = spotNear(S, 32, 62);
-    if (kind === "raid") { const p = pick(S, "sea", quiet); delete s.camps.raid; s.event = { kind, place: p.id, x: p.x, y: p.y, until: S.night + 2 }; }
-    else if (at) s.event = { kind, ...at, until: S.night + (kind === "whale" ? 1 : 2), a: roll(S, "sea") * 6.28 };
-    if (s.event) emit(S, "news", { text: EVENTS[kind].name, small: kind === "raid" ? `${EVENTS.raid.text} ${PLACES[s.event.place].name}` : EVENTS[kind].text || "Look at your chart" });
-  }
+  const s = S.sea; count(S, `night.${s.night}`); s.survived++; s.trip++;
+  if (s.night === "lantern") { s.flags.lanternSeen = 1; unlock(S, "moonLamp"); emit(S, "news", { text: "The lights are gone", small: "But something new lies out there" }); }
+  S.left = S.long = 45; // time to repair before the next night here
 }
+export const still = (S) => !levelOf(S).night || S.sea.survived >= levelOf(S).nights; // no clock: you leave when you want
 export function step(S, inputs, dt) {
-  const s = S.sea; sail(S, inputs, dt); gather(S);
-  s.threat = zoneNow(S).level + clamp(Math.floor((S.night - 1) * .15), 0, 3);
-  const m = s.merchant, d = Math.hypot(m.tx - m.x, m.ty - m.y);
-  if (S.day && d > 1 && Math.hypot(m.x - s.x - CENTER, m.y - s.y - CENTER) > 13 + Math.sqrt(S.floor.size) / 2) { const x = m.x + (m.tx - m.x) / d * 1.5 * dt, y = m.y + (m.ty - m.y) / d * 1.5 * dt; if (Object.values(PLACES).some((p) => Math.abs(p.x - x) < 20 && Math.hypot(p.x - x, p.y - y) < p.r + 5)) { m.tx = m.x; m.ty = m.y; } else { m.x = x; m.y = y; } }
+  const s = S.sea; s.spent += dt; sail(S, inputs, dt); gather(S);
+  for (const p of S.players) if (!p.away) s.lowest = Math.min(s.lowest, p.down ? 0 : p.hp / p.stats.max);
   if (s.event?.kind === "whale") {
     const e = s.event; e.x += Math.cos(e.a) * 1.1 * dt; e.y += Math.sin(e.a) * 1.1 * dt;
-    if (Math.hypot(e.x - s.x - CENTER, e.y - s.y - CENTER) < 14) { s.event = null; count(S, "whales"); const at = toLocal(S, e.x, e.y); emit(S, "whale", at); for (let i = 0; i < 7; i++) float(S, i < 4 ? "fish" : i < 6 ? "slime" : "gold", 1, at.x + Math.cos(i) * (1 + i * .4), at.y + Math.sin(i) * (1 + i * .4)); }
+    if (Math.hypot(e.x - s.x - CENTER, e.y - s.y - CENTER) < 14) { s.event = null; count(S, "whales"); const at = toLocal(S, e.x, e.y); emit(S, "whale", at); const p = alive(S)[0]; if (p) for (const [id, n] of [["fish", 3], ["slime", 2], ["gold", 1]]) { give(S, id, n, p); emit(S, "pickup", { who: p.id, x: p.x, y: p.y, item: id, n }); } }
   }
   if (!S.day && s.night === "storm" && (s.bolt -= dt) <= 0) {
     s.bolt = 2.6 + roll(S, "sea") * 1.6; const p = pick(S, "sea", alive(S)); if (!p) return;
@@ -433,7 +452,6 @@ export function step(S, inputs, dt) {
   }
   if ((s.tick -= dt) > 0) return;
   s.tick = .4; // the rest does not have to happen every step
-  look(S); discover(S); guards(S);
-  S.loot = S.loot.filter((l) => S.floor.has(key(l.x, l.y)) || Math.hypot(l.x - CENTER, l.y - CENTER) < 60);
+  guards(S); judge(S);
   const now = MAIN.find((id) => s.quests[id] !== 2); if (now) { s.quests[now] = 1; if (goalOf(S, now).done) finish(S, now, alive(S)[0] || S.players[0]); }
 }
