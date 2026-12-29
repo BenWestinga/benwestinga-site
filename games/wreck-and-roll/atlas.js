@@ -1,5 +1,7 @@
 // The atlas in the main menu: everything that exists in the game, with pictures and where to get it.
 import { ITEMS, CROPS, BLOCKS, GEAR, RECIPES, MONSTERS, VARIANTS, UPGRADES } from "./data.js";
+import { RARITY } from "./blueprints.js";
+import { PLACES, RESOURCES, ZONES, zoneAt } from "./world.js";
 
 const TABS = {
   monsters: ["Monsters", "mob:crab:normal"], blocks: ["Blocks", "wallStone"], weapons: ["Weapons", "cutlass"], armor: ["Armor", "chest.iron"], specials: ["Special", "bomb"],
@@ -7,6 +9,9 @@ const TABS = {
 };
 const HABITS = { fly: "Flies over walls", ranged: "Shoots from a distance", charge: "Charges at you", explode: "Explodes", split: "Splits in two", zigzag: "Moves in zigzags", smash: "Smashes blocks", hop: "Jumps", swarm: "Comes in groups", healer: "Heals other monsters" };
 
+// Where something lives or grows in the Campaign.
+const homes = (id) => { const list = Object.values(ZONES).filter((z) => z.mobs.includes(id)).map((z) => z.name); for (const p of Object.values(PLACES)) if (!p.hidden) for (const t of p.things) if (t.boss === id || t.guards?.includes(id)) list.push(t.boss ? p.name : ZONES[zoneAt(p.x, p.y)].name); return [...new Set(list)].slice(0, 4).join(", "); };
+const grows = (id) => Object.keys(RESOURCES).filter((n) => RESOURCES[n].gives[0] === id).flatMap((n) => Object.values(ZONES).filter((z) => z.nodes[n]).map((z) => z.name));
 export function createAtlas(ui) {
   const { el, pic, button } = ui;
   let tab = "monsters", chosen = null, detail;
@@ -20,7 +25,9 @@ export function createAtlas(ui) {
     const it = ITEMS[id], r = RECIPES[id], text = ui.textOf(id), numbers = ui.facts(id), out = [];
     if (text) out.push(el("p", "", text));
     if (numbers.length) out.push(el("div", "stats", ...numbers));
-    if (it.odds) out.push(el("p", "", `Dropped by monsters from night ${it.night}`));
+    if (it.blueprint) { const tag = el("i", "rarity", `${RARITY[it.blueprint][0]} blueprint`); tag.style.background = RARITY[it.blueprint][1]; out.push(tag, el("p", "", "You can only make this when you have found its blueprint. Look in your Collection.")); }
+    const lands = [...new Set(grows(id))]; if (lands.length) out.push(el("p", "", `Campaign: on islands in ${lands.join(", ")}`));
+    if (it.odds && it.night < 99) out.push(el("p", "", `Dropped by monsters from night ${it.night}`));
     const by = Object.values(MONSTERS).filter((m) => m.loot.includes(id)).map((m) => m.name);
     if (by.length) out.push(el("p", "", `Most often from: ${by.slice(0, 8).join(", ")}`));
     if (r) out.push(el("p", "", `${place(r.need)}${r.n > 1 ? ` (makes ${r.n})` : ""}`), pictures(r.cost));
@@ -31,14 +38,14 @@ export function createAtlas(ui) {
   function monsterEntry(id) {
     const m = MONSTERS[id];
     return entry(`mob:${id}:normal`, m.name, () => {
-      const kinds = el("div", "kinds", ...(m.boss ? [] : Object.entries(VARIANTS)).filter(([v]) => v !== "normal").map(([v, d]) => el("div", "", pic(`mob:${id}:${v}`), d.name, el("small", "", `Night ${Math.max(d.night, m.night)}`))));
-      return [stats(`HP ${m.hp}`, `Damage ${m.dmg}`, m.boss ? `Boss of night ${m.night}` : `From night ${m.night}`, ...Object.keys(HABITS).filter((h) => m[h]).map((h) => HABITS[h])),
-        el("p", "", "Often drops"), pictures(Object.fromEntries(m.loot.map((l) => [l, 0]))), kinds];
+      const kinds = el("div", "kinds", ...(m.boss || m.sea ? [] : Object.entries(VARIANTS)).filter(([v]) => v !== "normal").map(([v, d]) => el("div", "", pic(`mob:${id}:${v}`), d.name, el("small", "", `Night ${Math.max(d.night, m.night)}`))));
+      return [stats(`HP ${m.hp}`, `Damage ${m.dmg}`, m.sea ? "Only in the Campaign" : m.boss ? `Boss of night ${m.night}` : `From night ${m.night}`, ...Object.keys(HABITS).filter((h) => m[h]).map((h) => HABITS[h])),
+        ...(homes(id) ? [el("p", "", `Campaign: ${homes(id)}`)] : []), el("p", "", "Often drops"), pictures(Object.fromEntries(m.loot.map((l) => [l, 0]))), kinds];
     }, m.boss ? "boss" : "");
   }
   function sections() {
-    const by = (test) => Object.values(ITEMS).filter(test).map((it) => itemEntry(it.id)), gear = (slot) => by((it) => GEAR[it.id]?.slot === slot);
-    if (tab === "monsters") { const ids = Object.keys(MONSTERS); return [["Monsters", ids.filter((id) => !MONSTERS[id].boss).map(monsterEntry)], ["Bosses", ids.filter((id) => MONSTERS[id].boss).map(monsterEntry)]]; }
+    const by = (test) => Object.values(ITEMS).filter((it) => it.blueprint !== "secret" && test(it)).map((it) => itemEntry(it.id)), gear = (slot) => by((it) => GEAR[it.id]?.slot === slot);
+    if (tab === "monsters") { const ids = Object.keys(MONSTERS).filter((id) => !MONSTERS[id].secret); return [["Monsters", ids.filter((id) => !MONSTERS[id].boss).map(monsterEntry)], ["Bosses", ids.filter((id) => MONSTERS[id].boss).map(monsterEntry)]]; }
     if (tab === "blocks") { const some = (test) => by((it) => BLOCKS[it.id] && test(BLOCKS[it.id])), fights = (b) => b.dmg || b.trap || b.turret; return [["Walls and floor", some((b) => b.wall || b.form === "floor")], ["Traps and machines", some(fights)], ["Useful things", some((b) => !b.wall && b.form !== "floor" && !fights(b))]]; }
     if (tab === "weapons") return [["Close", by((it) => GEAR[it.id]?.slot === "weapon" && !GEAR[it.id].ranged)], ["From a distance", by((it) => GEAR[it.id]?.ranged)]];
     if (tab === "armor") return [["Helmets", gear("helmet")], ["Armor", gear("chest")], ["Boots", gear("boots")], ["Wear one of these", gear("trinket")]];

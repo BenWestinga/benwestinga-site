@@ -29,8 +29,8 @@ export function createHub(ui, audio, account, profile) {
   }
   function cells(place, sections) { // [title, [[picture, name, cls, show, extra]]]
     let chosen, first;
-    const open = (c, [picture, name, , show]) => { chosen?.classList.remove("on"); chosen = c; c.classList.add("on"); place.detail.replaceChildren(typeof picture === "string" ? pic(picture) : picture.cloneNode(true), el("div", "what", el("b", "", name), ...show())); place.detail.scrollTop = 0; };
-    for (const [title, items] of sections) place.list.append(el("h3", "", title), items.length ? el("div", "grid", ...items.map((it) => { const c = button("", `cell ${it[2]}`, () => { audio.play("click"); open(c, it); }); if (typeof it[0] === "string") ui.lazy(c, it[0]); else c.append(it[0]); if (it[4]) c.append(it[4]); c.title = it[1]; c.setAttribute("aria-label", it[1]); first ||= [c, it]; if (it.pick) first = [c, it]; return c; })) : el("p", "", "Coming soon"));
+    const open = (c, [picture, name, , show]) => { chosen?.classList.remove("on"); chosen = c; c.classList.add("on"); place.detail.replaceChildren(typeof picture === "string" ? pic(picture) : picture(), el("div", "what", el("b", "", name), ...show())); place.detail.scrollTop = 0; };
+    for (const [title, items] of sections) place.list.append(el("h3", "", title), items.length ? el("div", "grid", ...items.map((it) => { const c = button("", `cell ${it[2]}`, () => { audio.play("click"); open(c, it); }); if (typeof it[0] === "string") ui.lazy(c, it[0]); else c.append(it[0]()); if (it[4]) c.append(it[4]); c.title = it[1]; c.setAttribute("aria-label", it[1]); first ||= [c, it]; if (it.pick) first = [c, it]; return c; })) : el("p", "", "Coming soon"));
     if (first) open(...first);
   }
   const reward = (id) => { const [kind] = id.split(":"); return `${KINDS[kind][0]}: ${nameOf(id)}`; };
@@ -78,7 +78,7 @@ export function createHub(ui, audio, account, profile) {
     const owned = account.owned(), style = account.style(), row = el("div", "kinds-row", ...Object.entries(KINDS).map(([k, [name]]) => button(name, `tiny ${k === kind ? "gold" : "blue"}`, () => { audio.play("click"); kind = k; keepOn = ""; collection(); }))); place.list.append(row);
     const items = Object.keys(KINDS[kind][1]).map((id) => {
       const full = `${kind}:${id}`, mine = owned.has(full), on = style[kind] === id, from = howToGet(full);
-      const it = [swatch(kind, id), nameOf(full), `${mine ? "got" : "none"}${on ? " worn" : ""}`, () => [el("p", "", mine ? "This is yours, forever." : !from || from.hidden && !p.ach[from.id] ? "Nobody knows where this comes from." : `Achievement: ${from.name}. ${from.text}.`), ...(mine ? [button(on ? "Take off" : "Use this", on ? "blue" : "", () => { audio.play("equip"); keepOn = id; account.wear(kind, id); collection(); })] : [])]];
+      const look = kind, first = swatch(look, id), it = [typeof first === "string" ? first : () => swatch(look, id), nameOf(full), `${mine ? "got" : "none"}${on ? " worn" : ""}`, () => [el("p", "", mine ? "This is yours, forever." : !from || from.hidden && !p.ach[from.id] ? "Nobody knows where this comes from." : `Achievement: ${from.name}. ${from.text}.`), ...(mine ? [button(on ? "Take off" : "Use this", on ? "blue" : "", () => { audio.play("equip"); keepOn = id; account.wear(kind, id); collection(); })] : [])]];
       it.pick = keepOn ? keepOn === id : on; return it;
     });
     cells(place, [[`${KINDS[kind][0]} (${items.filter((i) => i[2].startsWith("got")).length}/${items.length}). They only change how you look.`, items]]);

@@ -225,7 +225,7 @@ export const catchOf = (S) => { const id = { mist: "pearl", abyss: "ink", ice: "
 
 /* ---------- People, chests, machines ---------- */
 const reach = (t) => (t.t === "deco" ? 0 : HARD[t.t] || .2) + 1.15;
-const VERB = { npc: (t) => `Talk to ${t.name}`, chest: () => "Open the chest", gate: () => "Open the door", machine: (t) => `Look at the ${t.name.toLowerCase()}`, altar: () => "Look closer", beacon: () => "Light the beacon", stone: () => "Read", note: () => "Read the note", dig: () => "Dig here", totem: () => "Turn this face", poke: () => "Squeeze", board: () => "Read the board" };
+const VERB = { npc: (t) => `Talk to ${t.name}`, chest: () => "Open the chest", gate: () => "Open the door", machine: (t) => `Look at the ${t.name.toLowerCase()}`, altar: () => "Look closer", beacon: () => "Light the beacon", stone: () => "Read", note: () => "Read the note", dig: () => "Dig here", totem: (t) => `Turn the face: ${t.sign.toLowerCase()}`, poke: () => "Squeeze", board: () => "Read the board" };
 function reachable(S, p) { // the closest thing you can use
   const s = S.sea, wx = p.x + s.x, wy = p.y + s.y; let best = null, least = 9;
   for (const q of nearPlaces(S)) {

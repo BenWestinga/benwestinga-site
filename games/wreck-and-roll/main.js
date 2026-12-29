@@ -423,7 +423,7 @@ const result = (win) => line?.control({ t: "result", seed: S.seed, win });
 function judge() {
   if (finished || role !== "versus" || !rival || !rival.over && !S.over) return;
   const mine = [survived(), S.time], theirs = [Math.max(0, rival.day ? rival.night : rival.night - 1), rival.time], better = mine[0] - theirs[0] || mine[1] - theirs[1];
-  if (!S.over && better <= 0 || !rival.over && better >= 0) return; // whoever is still alive must get further first
+  if (!S.over && better <= .05 || !rival.over && better >= -.05) return; // whoever is still alive must get further first
   result(better > .05 ? 1 : better < -.05 ? -1 : 0); finish(better > .05 ? "You win!" : better < -.05 ? "You lose" : "A draw!", `You: ${mine[0]} nights. ${room?.peer?.name || "Your friend"}: ${theirs[0]} nights.`);
 }
 function finish(title, text) {

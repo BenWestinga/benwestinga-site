@@ -12,10 +12,23 @@ Herstelpunt: Git-tag `voor-campaign`. Terug: `git checkout voor-campaign`. Accou
 ## Fases
 - [x] 1 Blueprints en nieuwe spullen (`blueprints.js`, `models-extra.js`)
 - [x] 2 Wereld en campaign-regels (`world.js`, `campaign.js`)
-- [ ] 3 Tekenen van eilanden, weer, kaart (`worldview.js`, `chart.js`)
-- [ ] 4 Besturing (E/Tab/M, muisknoppen, toetsen aanpassen) (`controls.js`)
-- [ ] 5 Voortgang: 100+ achievements, beloningen, profielen, ranglijsten (`progress.js`, `hub.js`, server)
-- [ ] 6 Opslaan, checkpoints, opnieuw beginnen
-- [ ] 7 Laadschermen
-- [ ] 8 Samen spelen in de campaign
-- [ ] 9 Testen: volledige campaign, twee spelers, lange sessies, schermen
+- [x] 3 Tekenen van eilanden, weer, kaart (`worldview.js`, `chart.js`)
+- [x] 4 Besturing (E/Tab/M, muisknoppen, toetsen aanpassen) (`controls.js`)
+- [x] 5 Voortgang: 100+ achievements, beloningen, profielen, ranglijsten (`progress.js`, `hub.js`, server)
+- [x] 6 Opslaan, checkpoints, opnieuw beginnen
+- [x] 7 Laadschermen
+- [x] 8 Samen spelen in de campaign
+- [x] 9 Testen: volledige campaign, twee spelers, lange sessies, schermen
+
+## Getest (29 december 2026)
+- Campaign: drie robots speelden hem met gewone acties helemaal uit. Checkpoint, verliezen, herladen en verdergaan getest in een echte browser.
+- Twee browsers: Campaign, Endless en 1 tegen 1, met verbreken en opnieuw verbinden.
+- Server: valse rapporten, dubbele beloningen, ranglijsten, profielen, opslag en migratie van oude accounts.
+- Zonder spelserver (zoals de live site nu): alleen spelen werkt, voortgang blijft in de browser.
+
+## Bewust niet of nog niet
+- Toernooien: overal "Coming soon".
+- Een Campaign samen wordt bewaard bij wie de kamer maakte.
+- De browser speelt het spel, dus een knappe vals speler kan binnen de grenzen van de servercontrole nog iets verzinnen.
+- Niet getest: echte telefoon, twee computers over internet, sessies van uren, moeilijkheid voor echte beginners.
+- Voor livegang: spelserver bij Job, knop "Free stuff (test)" weghalen, toestemming van Ben.
