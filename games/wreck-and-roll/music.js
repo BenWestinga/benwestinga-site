@@ -1,4 +1,4 @@
-// Five original tunes, played by small instruments made with code.
+// Ten original tunes, played by small instruments made with code.
 // Tunes are written as "note:length", with lengths in sixteenths. r = rest. Every song is 8 bars and has 8 chords.
 const NAMES = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 const midi = (s) => NAMES[s[0]] + (s[1] === "#" ? 1 : s[1] === "b" && s.length > 2 ? -1 : 0) + 12 * (Number(s.at(-1)) + 1);
@@ -34,8 +34,29 @@ export const SONGS = {
     name: "Neon Tide", mood: "Epic electronic", bpm: 122, bar: 16, chords: "Em C G D Em C Am B",
     lead: "b4:3 e5:3 g5:2 f#5:4 e5:4 | g5:6 e5:2 c5:8 | d5:3 g5:3 b5:2 a5:4 g5:4 | f#5:12 r:4 | b5:3 g5:3 e5:2 g5:4 b5:4 | c6:6 b5:2 g5:8 | a5:4 c6:4 e5:4 a5:4 | f#5:8 d#5:8",
   },
+  stand: {
+    name: "The Last Stand", mood: "Epic and proud", bpm: 96, bar: 16, chords: "Am F C G Am F Dm E",
+    lead: "a4:4 c5:4 e5:8 | f5:6 e5:2 c5:8 | g4:4 c5:4 e5:4 g5:4 | d5:12 b4:4 | a4:2 b4:2 c5:4 e5:4 a5:4 | a5:6 g5:2 f5:8 | f5:4 e5:4 d5:4 a4:4 | b4:4 e5:4 g#5:8",
+  },
+  shark: {
+    name: "Shark Chase", mood: "Very fast", bpm: 166, bar: 16, chords: "Em Em C D Em G A B",
+    lead: "e5:3 e5:3 g5:2 e5:2 d5:2 b4:4 | e5:3 e5:3 b5:2 a5:2 g5:2 e5:4 | c5:3 e5:3 g5:2 g5:4 e5:4 | d5:3 f#5:3 a5:2 a5:8 | b5:3 b5:3 g5:2 e5:4 g5:4 | b5:4 a5:4 g5:4 d5:4 | c#5:3 e5:3 a5:2 e5:4 c#5:4 | d#5:6 f#5:2 b5:8",
+  },
+  horizon: {
+    name: "Golden Horizon", mood: "Happy hero", bpm: 126, bar: 16, chords: "D A Bm G D A G A",
+    lead: "d5:6 e5:2 f#5:4 a5:4 | e5:6 c#5:2 a4:8 | b4:4 d5:4 f#5:4 b5:4 | a5:6 g5:2 d5:8 | f#5:4 a5:4 d6:8 | c#6:4 b5:4 a5:4 e5:4 | g5:4 b5:4 a5:4 g5:4 | a5:12 r:4",
+  },
+  moon: {
+    name: "Moonlit Tide", mood: "Slow and mysterious", bpm: 84, bar: 12, chords: "Fm Db Ab Eb Fm Db Bbm C",
+    lead: "c5:4 ab4:2 f4:6 | f5:4 eb5:2 db5:6 | c5:4 eb5:2 ab5:6 | g5:4 f5:2 eb5:6 | c5:2 f5:4 ab5:6 | f5:4 ab5:2 db6:6 | c6:4 bb5:2 f5:6 | e5:4 g5:2 c5:6",
+  },
+  clock: {
+    name: "Clockwork Pirates", mood: "Old arcade game", bpm: 144, bar: 16, chords: "Gm Eb F Dm Gm Eb D D",
+    lead: "g4:2 bb4:2 d5:2 g5:2 f5:2 d5:2 bb4:4 | eb5:2 g5:2 bb5:4 g5:2 eb5:2 bb4:4 | f5:2 c5:2 a4:2 c5:2 f5:4 a5:4 | f5:2 d5:2 a4:4 d5:8 | g5:2 g5:2 r:2 g5:2 bb5:4 d5:4 | eb5:4 d5:2 eb5:2 g5:4 bb5:4 | a5:2 f#5:2 d5:2 f#5:2 a5:4 c6:4 | d6:4 a5:4 f#5:4 d5:4",
+  },
+  // Only in the menu.
   duck: {
-    name: "Rubber Duck Shuffle", mood: "Funny", bpm: 116, bar: 16, swing: 1, chords: "C F C G C F G C",
+    menu: 1, name: "Rubber Duck Shuffle", mood: "Funny", bpm: 116, bar: 16, swing: 1, chords: "C F C G C F G C",
     lead: "g4:2 r:2 e4:2 g4:2 c5:4 r:2 g4:2 | a4:2 r:2 f4:2 a4:2 c5:4 r:4 | e5:2 d5:2 c5:2 d#5:1 e5:1 c5:4 g4:4 | b4:2 r:2 d5:2 r:2 g4:4 f#4:2 g4:2 | g4:2 r:2 e4:2 g4:2 c5:4 r:2 g4:2 | a4:2 b4:2 c5:2 d5:2 f5:4 r:4 | e5:2 d5:2 b4:2 g4:2 a4:2 b4:2 d5:4 | c5:2 r:2 g4:2 r:2 c4:4 r:4",
   },
 };
@@ -127,6 +148,50 @@ export function createMusic(ctx, out) {
       if (big && i === 0 && bar % 8 === 0) crash(at, .12);
       if (lead) synth(lead[0], at, u * lead[1] * .95, big ? .085 : .05);
       if (lead && big && round === 1) synth(lead[0] + 12, at + u * 3, u * lead[1] * .5, .025); // echo
+    },
+    stand(i, bar, c, lead, at, u, big, round) {
+      if (i === 0) { for (const m of c) pad(m + 24, at, u * 15.5, .05); for (const m of c) pad(m + 12, at, u * 15.5, .06); bass(c[0], at, u * 15, big ? .24 : .15); }
+      if (i % 4 === 0 || i % 8 === 6) strings(c[0] + 12, at, u * 1.6, big ? .12 : .07);
+      if (big && [0, 6, 8, 14].includes(i)) taiko(at, i % 8 ? .45 : .95);
+      if (big && round && i % 2 === 0) snare(at, i % 8 === 4 ? .18 : .05);
+      if (big && i === 0 && bar % 2 === 0) crash(at, .1);
+      if (lead) { brass(lead[0], at, u * lead[1] * .97, big ? .14 : .07); if (big && round === 1) flute(lead[0] + 12, at, u * lead[1] * .9, .05); }
+    },
+    shark(i, bar, c, lead, at, u, big, round) {
+      bass(c[0] + (i % 4 === 3 ? 12 : 0), at, u * .7, i % 2 ? .13 : .22);
+      if (big ? [0, 5, 10].includes(i) : i === 0) kick(at, .8);
+      if (big && (i === 4 || i === 12)) snare(at, .28);
+      if (i % 2 === 0) hat(at, big ? .08 : .04);
+      if (i === 0) for (const m of c) pad(m + 12, at, u * 15, .045);
+      if (big && round && i % 4 === 2) strings(c[2] + 12, at, u, .08);
+      if (big && i === 0 && bar % 4 === 0) crash(at, .12);
+      if (lead) (round === 1 ? synth : brass)(lead[0], at, u * lead[1] * .85, big ? .11 : .055);
+    },
+    horizon(i, bar, c, lead, at, u, big, round) {
+      if (i % 2 === 0) strings(c[[0, 1, 2, 1, 2, 1, 2, 1][i / 2]] + 24, at, u * 1.4, .06);
+      if (i % 8 === 0) bass(c[i ? 2 : 0], at, u * 7, .22, "triangle");
+      if (i === 0) for (const m of c) pad(m + 12, at, u * 15.5, .05);
+      if (big ? [0, 8, 10].includes(i) : i === 0) taiko(at, i ? .5 : .8);
+      if (big && i % 8 === 4) snare(at, .14);
+      if (big && i === 0 && bar % 4 === 0) crash(at, .12);
+      if (lead) { brass(lead[0] - (round === 1 ? 0 : 12), at, u * lead[1] * .95, big ? .12 : .07); flute(lead[0], at, u * lead[1] * .9, .06); }
+    },
+    moon(i, bar, c, lead, at, u, big, round) {
+      if (i === 0) { for (const m of c) pad(m + 12, at, u * 11.8, .075); bass(c[0] - (c[0] > 41 ? 12 : 0), at, u * 10, .24, "triangle"); }
+      if (i % 2 === 0) voice(c[[0, 1, 2, 1, 2, 1][i / 2]] + 24, at, u * .4, { waves: ["triangle", "sine"], vol: .08, cut: 3000, release: .5, hold: .4 }); // music box
+      if (big && (i === 0 || i === 8)) taiko(at, i ? .25 : .5);
+      if (big && round && i === 6) hiss("lowpass", 900, .6, .12, at);
+      if (lead) { flute(lead[0], at, u * lead[1] * .98, big ? .1 : .07); if (round === 1) strings(lead[0] - 12, at, u * lead[1], .07); }
+    },
+    clock(i, bar, c, lead, at, u, big, round) {
+      const beep = (m, len, vol) => voice(m, at, len, { waves: ["square"], vol, cut: 3800, attack: .004, release: .03, hold: .6 });
+      if (i % 4 === 0) bass(c[0] + (i % 8 ? 12 : 0), at, u * 1.6, .26, "square");
+      beep(c[[0, 2, 1, 2][i % 4]] + 24, u * .5, .028);
+      block(at, i % 4 ? .02 : .06, i % 8 ? 91 : 86); // tick tock
+      if (big && i % 8 === 0) kick(at, .7);
+      if (big && i % 8 === 4) snare(at, .16);
+      if (big && i % 2 === 0) hat(at, .04);
+      if (lead) { beep(lead[0] + (round === 1 ? 12 : 0), u * lead[1] * .8, big ? .075 : .05); if (big && round === 1) brass(lead[0], at, u * lead[1] * .9, .07); }
     },
     duck(i, bar, c, lead, at, u, big, round) {
       if (i % 8 === 0) bass(c[i ? 2 : 0], at, u * 2.4, .38, "square");

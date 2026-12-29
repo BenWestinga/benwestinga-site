@@ -1,11 +1,11 @@
 // The atlas in the main menu: everything that exists in the game, with pictures and where to get it.
-import { ITEMS, CROPS, BLOCKS, FORMS, GEAR, RECIPES, MONSTERS, VARIANTS, UPGRADES } from "./data.js";
+import { ITEMS, CROPS, BLOCKS, GEAR, RECIPES, MONSTERS, VARIANTS, UPGRADES } from "./data.js";
 
 const TABS = {
-  monsters: ["Monsters", "mob:crab:normal"], blocks: ["Blocks", "bricks.brick"], stations: ["Stations", "table"], weapons: ["Weapons", "sword.iron"],
-  armor: ["Armor", "chest.iron"], food: ["Food", "fishStew"], plants: ["Plants", "tomato"], materials: ["Materials", "iron"], upgrades: ["Upgrades", "pearl"],
+  monsters: ["Monsters", "mob:crab:normal"], blocks: ["Blocks", "wallStone"], weapons: ["Weapons", "cutlass"], armor: ["Armor", "chest.iron"], specials: ["Special", "bomb"],
+  food: ["Food", "tomatoSoup"], plants: ["Plants", "tomato"], materials: ["Materials", "iron"], upgrades: ["Upgrades", "heartNecklace"],
 };
-const HABITS = { fly: "Flies over walls", ranged: "Shoots from a distance", charge: "Charges at you", explode: "Explodes", split: "Splits in two", zigzag: "Moves in zigzags", smash: "Smashes blocks" };
+const HABITS = { fly: "Flies over walls", ranged: "Shoots from a distance", charge: "Charges at you", explode: "Explodes", split: "Splits in two", zigzag: "Moves in zigzags", smash: "Smashes blocks", hop: "Jumps", swarm: "Comes in groups", healer: "Heals other monsters" };
 
 export function createAtlas(ui) {
   const { el, pic, button } = ui;
@@ -17,17 +17,16 @@ export function createAtlas(ui) {
   // Every entry: picture, name, and what to show when you click it.
   function entry(id, name, show, cls = "") { return { id, name, show, cls }; }
   function itemFacts(id) {
-    const it = ITEMS[id], made = RECIPES.filter((r) => r.out === id), grown = Object.values(CROPS).filter((c) => c.gives === id), out = [];
-    if (it.heal) out.push(stats(`Heals ${it.heal}`, it.buff && `Bonus for ${it.buff[2]} seconds`));
+    const it = ITEMS[id], r = RECIPES[id], text = ui.textOf(id), numbers = ui.facts(id), out = [];
+    if (text) out.push(el("p", "", text));
+    if (numbers.length) out.push(el("div", "stats", ...numbers));
     if (it.odds) out.push(el("p", "", `Dropped by monsters from night ${it.night}`));
     const by = Object.values(MONSTERS).filter((m) => m.loot.includes(id)).map((m) => m.name);
-    if (by.length) out.push(el("p", "", `Most often from: ${by.join(", ")}`));
-    for (const r of made) out.push(el("p", "", `${place(r.need)}${r.n > 1 ? ` (makes ${r.n})` : ""}`), pictures(r.cost));
-    for (const c of grown) out.push(el("p", "", `Grows in a Planter in ${c.days} days`));
+    if (by.length) out.push(el("p", "", `Most often from: ${by.slice(0, 8).join(", ")}`));
+    if (r) out.push(el("p", "", `${place(r.need)}${r.n > 1 ? ` (makes ${r.n})` : ""}`), pictures(r.cost));
+    for (const c of Object.values(CROPS)) if (c.gives === id) out.push(el("p", "", `Grows in a Planter in ${c.days} days`));
     return out;
   }
-  const blockEntry = (b) => entry(b.id, b.name, () => [stats(b.hp ? `HP ${b.hp}` : "", ...(FORMS[b.form]?.info?.(b.power) || []).map(([n, v]) => `${n} ${Math.round(v)}`)), el("p", "", place(b.need)), pictures(b.cost)]);
-  const gearEntry = (g) => entry(g.id, g.name, () => [g.slot === "weapon" ? stats(`Damage ${g.dmg}`, `Speed ${g.rate.toFixed(1)}`, `Reach ${g.reach}`) : stats(`Blocks ${Math.round(g.guard * 100)}% of damage`), el("p", "", place(g.need)), pictures(g.cost)]);
   const itemEntry = (id) => entry(id, ITEMS[id].name, () => itemFacts(id));
   function monsterEntry(id) {
     const m = MONSTERS[id];
@@ -38,17 +37,16 @@ export function createAtlas(ui) {
     }, m.boss ? "boss" : "");
   }
   function sections() {
-    const all = Object.keys(ITEMS), by = (kind) => all.filter((id) => ITEMS[id].kind === kind).map(itemEntry), gear = (test) => Object.values(GEAR).filter(test).map(gearEntry);
-    const group = (list, key) => Object.entries(Object.groupBy(list, key));
+    const by = (test) => Object.values(ITEMS).filter(test).map((it) => itemEntry(it.id)), gear = (slot) => by((it) => GEAR[it.id]?.slot === slot);
     if (tab === "monsters") { const ids = Object.keys(MONSTERS); return [["Monsters", ids.filter((id) => !MONSTERS[id].boss).map(monsterEntry)], ["Bosses", ids.filter((id) => MONSTERS[id].boss).map(monsterEntry)]]; }
-    if (tab === "blocks") return Object.entries(FORMS).map(([f, form]) => [form.name, Object.values(BLOCKS).filter((b) => b.form === f).map(blockEntry)]);
-    if (tab === "stations") return [["Stations", Object.values(BLOCKS).filter((b) => b.station).map(blockEntry)]];
-    if (tab === "weapons") return group(gear((g) => g.slot === "weapon"), (e) => `${GEAR[e.id].name.split(" ").at(-1)}s`);
-    if (tab === "armor") return group(gear((g) => g.slot !== "weapon"), (e) => ({ helmet: "Helmets", chest: "Chestplates", boots: "Boots" })[GEAR[e.id].slot]);
-    if (tab === "food") return [["Food", by("food")]];
-    if (tab === "materials") return [["Materials", by("mat")]];
-    if (tab === "plants") return [["Seeds", Object.entries(CROPS).map(([id, c]) => entry(`${id}Seed`, c.name, () => [stats(`Ready in ${c.days} days`, `Gives ${c.n}`), el("p", "", `Seeds drop from night ${c.night}. Plant them in a Planter.`), pictures({ [c.gives]: c.n })]))]];
-    return [["Pick one every time you level up", Object.entries(UPGRADES).map(([id, u]) => entry(ui.upgradeIcon[id], u.name, () => [el("p", "", u.text), stats(u.max < 99 ? `Up to ${u.max} times` : "As often as you like", u.rare && "Rare")], u.rare ? "rare" : ""))]];
+    if (tab === "blocks") { const some = (test) => by((it) => BLOCKS[it.id] && test(BLOCKS[it.id])), fights = (b) => b.dmg || b.trap || b.turret; return [["Walls and floor", some((b) => b.wall || b.form === "floor")], ["Traps and machines", some(fights)], ["Useful things", some((b) => !b.wall && b.form !== "floor" && !fights(b))]]; }
+    if (tab === "weapons") return [["Close", by((it) => GEAR[it.id]?.slot === "weapon" && !GEAR[it.id].ranged)], ["From a distance", by((it) => GEAR[it.id]?.ranged)]];
+    if (tab === "armor") return [["Helmets", gear("helmet")], ["Armor", gear("chest")], ["Boots", gear("boots")], ["Wear one of these", gear("trinket")]];
+    if (tab === "specials") return [["Use them from your hotbar", by((it) => it.kind === "special")]];
+    if (tab === "food") return [["Food", by((it) => it.kind === "food")]];
+    if (tab === "materials") return [["Materials", by((it) => it.kind === "mat")]];
+    if (tab === "plants") return [["Seeds", Object.entries(CROPS).map(([id, c]) => entry(`${id}Seed`, ITEMS[c.gives].name, () => [stats(`Ready in ${c.days} days`, `Gives ${c.n}`), el("p", "", `Seeds drop from night ${c.night}. Plant them in a Planter.`), pictures({ [c.gives]: c.n })]))]];
+    return [["Pick one every time you level up", Object.values(UPGRADES).map((u) => entry(u.icon, u.name, () => [el("p", "", u.text), stats(u.max < 99 ? `Up to ${u.max} times` : "As often as you like", u.rare && "Rare")], u.rare ? "rare" : ""))]];
   }
   function choose(e, cell) {
     chosen?.classList.remove("on"); chosen = cell; cell.classList.add("on");

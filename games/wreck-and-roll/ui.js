@@ -1,24 +1,14 @@
 // The bag, crafting, stations and everything else made of buttons.
-import { ITEMS, BLOCKS, FORMS, MATERIALS, GEAR, RECIPES, UPGRADES, RULES, MONSTERS } from "./data.js";
+import { ITEMS, BLOCKS, GEAR, RECIPES, UPGRADES, RULES, MONSTERS, GOALS, kindOf } from "./data.js";
 import * as Sim from "./sim.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
-const button = (text, cls, onClick) => { const b = el("button", cls, text); b.addEventListener("click", onClick); return b; };
-const TABS = {
-  items: ["Items", "crate.wood"], blocks: ["Blocks", "bricks.brick"], stations: ["Stations", "table"], weapons: ["Weapons", "sword.iron"],
-  armor: ["Armor", "chest.iron"], food: ["Food", "fishStew"], materials: ["Materials", "iron"],
-};
-const FIRST = { table: "blocks", furnace: "materials", campfire: "food", anvil: "weapons", fabricator: "blocks" };
-const UPGRADE_ICON = {
-  strength: "club.iron", quick: "sword.copper", reach: "spear.iron", boots: "boots.hide", health: "crabMeat", guard: "chest.hide", magnet: "goldOre", luck: "crate.wood", learner: "lantern.gold", crit: "spear.bronze",
-  critDmg: "axe.steel", knock: "hammer.stone", masonry: "bricks.stone", turrets: "launcher.wood", traps: "spikes.iron", cook: "fishStew", farmer: "planter.wood", thorns: "coral",
-  dodge: "boots.copper", hunter: "helmet.obsidian", archer: "bow.wood", splash: "hammer.steel", burn: "campfire", frost: "ice", arrows: "bow.steel", finisher: "sword.obsidian", thrifty: "block.gold", revive: "pearl",
-};
+const button = (text, cls, onClick) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", onClick); return b; };
+const TABS = { items: ["My things", "bag"], blocks: ["Blocks", "wallStone"], weapons: ["Weapons", "cutlass"], armor: ["Armor", "chest.iron"], specials: ["Special", "bomb"], food: ["Food", "tomatoSoup"] };
 
-
-export function createUi(view, audio, api) { // api: game(), build(id), say(text)
-  let open = null, free = false, tab = "items", chosen = null, station = null, shape = "", stuff = "", cells = [];
+export function createUi(view, audio, api) { // api: game(), me(), act(name, ...args), slot(i)
+  let open = null, free = false, tab = "blocks", chosen = null, station = null, cells = [], known = "";
   const waiting = [];
   // Pictures are drawn a few per frame, so big lists open instantly.
   function pic(id) {
@@ -40,171 +30,154 @@ export function createUi(view, audio, api) { // api: game(), build(id), say(text
     }
     return box;
   }
-  const act = (ok, sound) => { if (!ok) audio.play("no"); else if (sound) audio.play(sound); render(); };
+  const stationHere = () => station && [...api.game().blocks.values()].find((b) => b.id === station);
 
   /* ---------- What is in each tab ---------- */
+  // You only see things made of materials you have found, so there is never too much to choose from.
   function recipes(which) {
-    const at = (list) => free ? list : list.filter((r) => Sim.unlocked(r.need, station));
-    if (which === "stations") return at(Object.values(BLOCKS).filter((b) => b.station));
-    if (which === "blocks") return at(Object.values(BLOCKS).filter((b) => !b.station && (!shape || b.form === shape) && (!stuff || b.mat === stuff)));
-    if (which === "weapons") return at(Object.values(GEAR).filter((g) => g.slot === "weapon"));
-    if (which === "armor") return at(Object.values(GEAR).filter((g) => g.slot !== "weapon"));
-    return at(RECIPES.filter((r) => (ITEMS[r.out].kind === "food") === (which === "food")));
+    const S = api.game(), b = stationHere();
+    return Object.values(RECIPES).filter((r) => kindOf(r.out) === which && (free || Sim.unlocked(r.need, b) && (b?.type !== "campfire" || r.need[0] === "campfire") && Object.keys(r.cost).every((id) => S.seen.has(id))));
   }
   const progress = (S, cost) => { const e = Object.entries(cost); return e.reduce((sum, [id, n]) => sum + Math.min(1, (S.items[id] || 0) / n), 0) / e.length; };
-  const pictureOf = (r) => r.out || r.id;
-
-  function cell(id, target, count) {
-    const c = button("", "cell", () => choose(target));
-    c.dataset.id = id; c.target = target;
-    c.setAttribute("aria-label", nameOf(target));
+  function cell(id, recipe, count) {
+    const c = button("", "cell", () => choose(c.target));
+    c.target = { id, recipe }; c.title = ITEMS[id].name; c.setAttribute("aria-label", ITEMS[id].name);
     if (count) c.append(el("b", "", String(count)));
-    if (view.hasIcon(id)) c.prepend(pic(id)); else watcher.observe(c);
-    cells.push(c);
+    lazy(c, id); cells.push(c);
     return c;
   }
-  const nameOf = (t) => t.kindOf === "item" ? ITEMS[t.id].name : t.kindOf === "gear" ? GEAR[t.id].name : t.recipe.out ? ITEMS[t.recipe.out].name : t.recipe.name;
   function section(list, title, children) { if (children.length) list.append(el("h3", "", title), el("div", "grid", ...children)); }
-
   function fillList(list) {
-    const S = api.game();
-    cells = [];
+    const S = api.game(), b = stationHere(); cells = [];
     if (tab === "items") {
-      const own = Object.keys(ITEMS).filter((id) => S.items[id] > 0), of = (k) => own.filter((id) => ITEMS[id].kind === k).map((id) => cell(id, { kindOf: "item", id }, S.items[id]));
-      const gear = Object.keys(S.gear).map((id) => cell(id, { kindOf: "gear", id }, S.gear[id] > 1 ? `Lv ${S.gear[id]}` : ""));
-      section(list, "Weapons and armor", gear); section(list, "Food", of("food")); section(list, "Seeds", of("seed")); section(list, "Materials", of("mat"));
-      if (!own.length && !gear.length) list.append(el("p", "", "Nothing yet. Monsters drop everything you need."));
+      const of = (...kinds) => Object.keys(ITEMS).filter((id) => S.items[id] > 0 && kinds.includes(ITEMS[id].kind)).map((id) => cell(id, null, S.items[id])), gear = Object.keys(S.gear);
+      section(list, "Weapons and armor", gear.map((id) => cell(id, null, S.gear[id] > 1 ? `Lv ${S.gear[id]}` : "")));
+      section(list, "Blocks to put down", of("block")); section(list, "Special items", of("special")); section(list, "Food and seeds", of("food", "seed")); section(list, "Materials", of("mat"));
+      if (!cells.length) list.append(el("p", "", "Nothing yet. Walk over the wood on your raft to pick it up."));
       return;
     }
-    if (free) { // test menu: click anything to take it
-      const all = tab === "food" || tab === "materials" ? Object.keys(ITEMS).filter((id) => (ITEMS[id].kind === "food") === (tab === "food")).map((id) => cell(id, { kindOf: "item", id }, S.items[id] || "")) : recipes(tab).map((r) => cell(r.id, { kindOf: "recipe", recipe: r }));
-      return section(list, "Click to take it", all);
+    if (free) {
+      const more = tab === "food" ? ["food", "seed"] : tab === "blocks" ? ["mat"] : [];
+      return section(list, "Click to take it", [...new Set([...recipes(tab).map((r) => r.out), ...Object.keys(ITEMS).filter((id) => more.includes(ITEMS[id].kind))])].map((id) => cell(id, null)));
     }
-    const all = recipes(tab).filter((r) => !(r.slot && S.gear[r.id])).map((r) => ({ r, p: progress(S, r.cost) })).sort((a, b) => b.p - a.p || (a.r.tier || 0) - (b.r.tier || 0));
-    const make = ({ r }) => cell(pictureOf(r), { kindOf: "recipe", recipe: r }, r.n > 1 && r.out ? `x${r.n}` : "");
-    section(list, "Ready to make", all.filter((a) => a.p === 1).map(make));
-    section(list, "You have some of this", all.filter((a) => a.p > 0 && a.p < 1).map(make));
-    section(list, "Not yet", all.filter((a) => a.p === 0).map(make));
-    if (!all.length) list.append(el("p", "", "Nothing to make here."));
-    if (!station) list.append(el("p", "", [...S.blocks.values()].some((b) => b.type === "table") ? "Open your Crafting Table to make more." : "Build a Crafting Table to make more."));
+    const all = recipes(tab).filter((r) => !S.gear[r.out]).map((r) => ({ r, p: progress(S, r.cost) })), make = ({ r }) => cell(r.out, r, r.n > 1 ? `x${r.n}` : "");
+    section(list, "You can make this now", all.filter((a) => a.p === 1).map(make));
+    section(list, "You need more for this", all.filter((a) => a.p < 1).sort((x, y) => y.p - x.p).map(make));
+    if (!all.length) list.append(el("p", "", tab === "food" ? "Cook food at a Campfire." : "Nothing to make here yet."));
+    const S2 = [...S.blocks.values()].some((o) => o.type === "table");
+    if (!b) list.append(el("p", "", S2 ? "Open your Crafting Table to make more." : "Put down a Crafting Table to make more."));
+    else if (b.lvl < RULES.maxLevel) list.append(el("p", "", `Upgrade this ${Sim.defOf(b).name} to make more.`));
   }
-
   function choose(target) {
-    const S = api.game();
-    audio.play("click");
-    chosen = target;
-    const r = target.recipe;
-    if (free) { Sim.debugTake(S, r ? r.id : target.id); audio.play("craft"); if (r && !r.slot) return close(); notice(`Taken: ${nameOf(target)}`); return refresh(); }
-    if (r && !r.out && !r.slot && S.day && Sim.canPay(S, r.cost)) return api.build(r.id); // blocks go straight to building
+    audio.play("click"); chosen = target;
+    if (free) { api.act("take", target.id); notice(`Taken: ${ITEMS[target.id].name}`); if (BLOCKS[target.id]) return close(); }
     refresh();
   }
 
   /* ---------- The bottom part: the thing you clicked ---------- */
-  // What you clicked in the bag can go into the hotbar.
-  const assignable = () => { const id = chosen && (chosen.id || !chosen.recipe.out && chosen.recipe.id); return id && Sim.fitsBar(id) && (!GEAR[id] || api.game().gear[id]) ? id : null; };
+  const owned = (id) => api.game().gear[id] || api.game().items[id] > 0;
+  const assignable = () => chosen && Sim.fitsBar(chosen.id) && owned(chosen.id) ? chosen.id : null; // can go into the hotbar
   function barButton(id) {
-    const S = api.game(), inside = S.bar.includes(id);
-    return button(inside ? "Take out of hotbar" : "Put in hotbar", "blue", () => { audio.play("equip"); if (inside) Sim.takeOut(S, id); else { const i = S.bar.indexOf(null); Sim.assign(S, i < 0 ? RULES.slots - 1 : i, id); } render(); });
+    const p = api.me(), inside = p.bar.includes(id);
+    return button(inside ? "Take out of hotbar" : "Put in hotbar", "blue", () => { if (inside) api.act("takeOut", id); else { const i = p.bar.indexOf(null); api.act("assign", i < 0 ? RULES.slots - 1 : i, id); } render(); });
   }
   const line = (label, value) => el("span", "", `${label} ${value}`);
-  function gearStats(g, lvl = 1) {
-    return g.slot === "weapon" ? [line("Damage", Math.round(g.dmg * Sim.gearBonus(lvl))), line("Speed", g.rate.toFixed(1)), line("Reach", g.reach)] : [line("Blocks", `${Math.round(g.guard * (1 + .08 * (lvl - 1)) * 100)}% of damage`)];
+  function facts(id, lvl = 1) { // short and useful numbers
+    const it = ITEMS[id], g = GEAR[id], b = BLOCKS[id], out = [];
+    if (g?.slot === "weapon") out.push(line("Damage", Math.round(g.dmg * Sim.gearBonus(lvl))), line("Speed", g.rate), line("Reach", g.reach));
+    else if (g?.guard) out.push(line("Blocks", `${Math.round(g.guard * (1 + .08 * (lvl - 1)) * 100)}% of damage`));
+    if (it.heal) out.push(line("Heals", Math.round(it.heal * (api.me()?.stats.food || 1))));
+    if (it.buff) out.push(line("", { dmg: "Hit harder", speed: "Run faster", armor: "Take less damage" }[it.buff[0]] + ` for ${it.buff[2]} seconds`));
+    if (b?.hp) out.push(line("Health", b.hp));
+    if (b?.dmg) out.push(line("Damage", b.dmg));
+    return out;
   }
+  const textOf = (id) => (BLOCKS[id] || GEAR[id] || ITEMS[id]).text || (ITEMS[id].kind === "seed" ? "Plant it in a Planter" : ITEMS[id].kind === "mat" ? "Used to make things" : "");
   function detail() {
-    const S = api.game(), box = el("div"); box.id = "detail";
-    if (!chosen) { box.append(el("div", "what", "Click something to see what it needs.")); return box; }
-    const what = el("div", "what"), stats = el("div", "stats"), buttons = el("div", "buttons");
-    let picture;
-    if (chosen.kindOf === "item") {
-      const it = ITEMS[picture = chosen.id], n = S.items[chosen.id] || 0;
-      stats.append(line("You have", n));
-      if (it.heal) { stats.append(line("Heals", Math.round(it.heal * S.p.stats.food))); }
-      if (Sim.fitsBar(chosen.id)) { buttons.append(barButton(chosen.id)); stats.append(line("", "Or click a hotbar slot")); }
-      if (it.kind === "seed") stats.append(line("Grow it in a", "Planter"));
-    } else if (chosen.kindOf === "gear") {
-      const g = GEAR[picture = chosen.id], lvl = S.gear[g.id], up = Sim.gearUpCost(S, g.id), worn = S.wear[g.slot] === g.id;
-      stats.append(line("Level", lvl), ...gearStats(g, lvl));
-      if (up) what.append(costOf(up));
-      if (g.slot === "weapon") { buttons.append(barButton(g.id)); stats.append(line("", "Or click a hotbar slot")); }
-      else buttons.append(button(worn ? "Take off" : "Wear", "blue", () => { Sim.equip(S, g.id); render(); }));
-      if (up) { const b = button("Upgrade", "gold", () => act(Sim.upgradeGear(S, g.id))); b.disabled = !Sim.canPay(S, up); buttons.append(b); }
-    } else {
-      const r = chosen.recipe, can = Sim.canPay(S, r.cost); picture = pictureOf(r);
-      if (r.out) { if (ITEMS[r.out].heal) stats.append(line("Heals", ITEMS[r.out].heal)); stats.append(line("You have", S.items[r.out] || 0)); }
-      else if (r.slot) stats.append(...gearStats(r));
-      else { if (r.hp) stats.append(line("HP", r.hp)); for (const [n, v] of FORMS[r.form]?.info?.(r.power) || []) stats.append(line(n, Math.round(v))); }
+    const S = api.game(), p = api.me(), box = el("div"); box.id = "detail";
+    if (!chosen) { box.append(el("div", "what", tab === "items" ? "Click something to use it or put it in your hotbar." : "Click something to see what it does.")); return box; }
+    const { id, recipe: r } = chosen, g = GEAR[id], what = el("div", "what"), stats = el("div", "stats"), buttons = el("div", "buttons"), n = S.items[id] || 0, text = textOf(id);
+    what.append(el("b", "", ITEMS[id].name)); if (text) what.append(el("div", "text", text));
+    stats.append(...facts(id, S.gear[id] || 1)); if (!g && n) stats.append(line("You have", n)); what.append(stats);
+    if (r && !S.gear[id]) {
       what.append(costOf(r.cost));
-      const isBlock = !r.out && !r.slot, b = button(isBlock ? "Build" : "Make", "", () => isBlock ? api.build(r.id) : act(Sim.craft(S, r, station)));
-      b.disabled = !can || isBlock && !S.day; buttons.append(b);
-      if (r.out && can) buttons.append(button("Make all", "blue", () => { let n = 0; while (n < 200 && Sim.craft(S, r, station)) n++; render(); }));
-      if (isBlock && !S.day) stats.append(el("span", "", "You can build when the sun is up"));
+      const times = Sim.affordable(S, r.cost), b = button(r.n > 1 ? `Make ${r.n}` : "Make", "", () => { api.act("craft", id, 1); render(); }); b.disabled = !times; buttons.append(b);
+      if (times > 1 && !g) buttons.append(button(`Make ${times * r.n}`, "blue", () => { api.act("craft", id, times); render(); }));
+      if (n && BLOCKS[id] && S.day) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
+    } else if (g && S.gear[id]) {
+      const up = Sim.gearUpCost(S, id);
+      if (up) what.append(costOf(up));
+      if (g.slot === "weapon") buttons.append(barButton(id)); else buttons.append(button(p.wear[g.slot] === id ? "Take off" : "Wear", "blue", () => { api.act("wear", id); render(); }));
+      if (up) { const b = button("Upgrade", "gold", () => { api.act("upgradeGear", id); render(); }); b.disabled = !Sim.canPay(S, up); buttons.append(b); }
+    } else if (n && Sim.fitsBar(id)) {
+      buttons.append(barButton(id));
+      if (BLOCKS[id] && S.day) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
+      if (ITEMS[id].heal && p.bar.includes(id)) buttons.append(button("Eat", "", () => { api.act("use", id); render(); }));
     }
-    what.prepend(el("b", "", nameOf(chosen)), stats);
-    box.append(pic(picture), what, buttons);
+    box.append(pic(id), what, buttons);
     return box;
   }
 
   /* ---------- Upgrade, repair, take away, plant ---------- */
-  function care() {
-    const S = api.game(), b = station || open, box = el("div"), up = Sim.upgradeCost(b), fix = Sim.repairCost(b), def = Sim.defOf(b); box.id = "care";
+  function care(b) {
+    const S = api.game(), box = el("div"), up = Sim.upgradeCost(b), fix = Sim.repairCost(b), here = [b.x, b.y]; box.id = "care";
     const add = (text, cls, cost, run) => { const k = button(text, cls, run); k.disabled = !!cost && !Sim.canPay(S, cost); box.append(el("div", "", k, cost ? costOf(cost) : "")); };
-    if (def.form === "planter") {
-      if (b.crop) add(b.crop.days ? `Ready in ${b.crop.days} ${b.crop.days === 1 ? "day" : "days"}` : "Harvest", "", null, () => act(Sim.harvest(S, b)));
+    if (!Sim.defOf(b).station) box.append(el("p", "", Sim.defOf(b).text));
+    if (b.type === "planter") {
+      if (b.crop) add(b.crop.days ? `Ready in ${b.crop.days} ${b.crop.days === 1 ? "day" : "days"}` : "Harvest", "", null, () => { api.act("harvest", ...here); render(); });
       else {
-        const seeds = Object.keys(S.items).filter((id) => ITEMS[id].kind === "seed" && S.items[id] > 0);
-        box.append(seeds.length ? el("div", "", "Plant:", ...seeds.map((id) => { const c = cell(id, { kindOf: "item", id }, S.items[id]); const n = c.cloneNode(false); n.style.width = "58px"; n.append(pic(id), el("b", "", String(S.items[id]))); n.dataset.tip = ITEMS[id].name; n.addEventListener("click", () => act(Sim.plant(S, b, id))); return n; })) : el("div", "", "You need seeds. Monsters drop them sometimes."));
+        const seeds = Object.keys(S.items).filter((id) => ITEMS[id].kind === "seed");
+        box.append(seeds.length ? el("div", "", "Plant:", ...seeds.map((id) => { const n = button("", "cell seed", () => { api.act("plant", id, ...here); render(); }); n.append(pic(id), el("b", "", String(S.items[id]))); n.dataset.tip = ITEMS[id].name; n.setAttribute("aria-label", ITEMS[id].name); return n; })) : el("div", "", "You need seeds. Monsters drop them sometimes."));
       }
     }
-    if (up) add(`Upgrade to level ${b.lvl + 1}`, "gold", up, () => act(Sim.upgradeBlock(S, b))); else box.append(el("div", "", "Highest level"));
-    if (fix) add("Repair", "blue", fix, () => act(Sim.repairBlock(S, b)));
-    add("Take away", "red", null, () => { Sim.removeBlock(S, b); close(); });
+    if (up) add(`Upgrade to level ${b.lvl + 1}`, "gold", up, () => { api.act("upgrade", ...here); render(); }); else box.append(el("div", "", "Highest level"));
+    if (fix) add("Repair", "blue", fix, () => { api.act("repair", ...here); render(); });
+    add("Take away", "red", null, () => { api.act("remove", ...here); close(); });
     return box;
   }
 
+  const blockOpen = () => typeof open === "number" ? [...api.game().blocks.values()].find((b) => b.id === open) : null;
   function render() {
-    const panel = $("panel"), S = api.game(), top = $("list")?.scrollTop || 0, b = station || (open !== "bag" ? open : null);
     if (!open) return;
-    const h = el("h2", "", b ? `${Sim.defOf(b).name}` : free ? "Free stuff (test)" : "Your bag"), head = el("header", "", b ? pic(b.type) : pic("crate.wood"), h, button("✕", "round red", close));
+    const panel = $("panel"), S = api.game(), top = $("list")?.scrollTop || 0, b = blockOpen();
+    if (typeof open === "number" && !b) return close();
+    const h = el("h2", "", b ? Sim.defOf(b).name : free ? "Free stuff (test)" : "Your bag"), head = el("header", "", pic(b ? b.type : "bag"), h, button("✕", "round red", close));
     if (b) { h.append(el("small", "", ` Lv ${b.lvl}`), el("div", "health", el("i"))); h.querySelector("i").style.transform = `scaleX(${b.hp / b.max})`; }
     head.lastChild.setAttribute("aria-label", "Close");
     panel.replaceChildren(head);
-    if (b) panel.append(care());
+    if (b) panel.append(care(b));
     if (!b || station) {
       const tabs = el("div"), list = el("div"); tabs.id = "tabs"; list.id = "list";
       for (const [id, [name, picture]] of Object.entries(TABS)) {
-        if (station && id !== "items" && !recipesIn(id) || free && id === "items") continue;
+        if (id !== "items" && !recipes(id).length || free && id === "items") continue; // no empty pages
         const t = button("", id === tab ? "on" : "", () => { tab = id; chosen = null; audio.play("click"); $("list").scrollTop = 0; render(); });
         t.append(pic(picture), name); tabs.append(t);
       }
-      panel.append(tabs);
-      if (tab === "blocks") {
-        const pickOne = (label, options, value, set) => { const s = el("select"); s.setAttribute("aria-label", label); s.append(new Option(label, "")); for (const [id, o] of Object.entries(options)) s.append(new Option(o.name, id, false, id === value)); s.addEventListener("change", () => { set(s.value); s.blur(); render(); }); return s; };
-        const f = el("div", "", pickOne("All shapes", FORMS, shape, (v) => { shape = v; }), pickOne("All materials", MATERIALS, stuff, (v) => { stuff = v; })); f.id = "filters"; panel.append(f);
-      }
-      fillList(list); panel.append(list); if (free) panel.append(el("div", "all-of-it", button("+50 of everything", "gold", () => { Sim.debugFree(S); audio.play("craft"); render(); }))); else panel.append(detail());
+      fillList(list); panel.append(tabs, list);
+      if (free) panel.append(el("div", "all-of-it", button("+50 of every material", "gold", () => { api.act("takeAll"); render(); }))); else panel.append(detail());
       list.scrollTop = top;
     }
+    known = signOf(S);
     refresh();
   }
-  function recipesIn(id) { const s = shape, m = stuff; shape = stuff = ""; const n = recipes(id).filter((r) => !station || r.need[0] === station.type).length; shape = s; stuff = m; return n; }
+  const signOf = (S) => `${S.seen.size} ${Object.keys(S.gear).length} ${tab === "items" ? Object.keys(S.items) : recipes(tab).map((r) => +Sim.canPay(S, r.cost))}`;
   // Update colours and numbers without moving things around under your finger.
   function refresh() {
-    const S = api.game();
+    const S = api.game(), p = api.me();
     for (const c of cells) {
-      const t = c.target;
-      c.classList.toggle("on", !!chosen && (t === chosen || t.id !== undefined && t.id === chosen.id || !!t.recipe && t.recipe === chosen.recipe));
-      if (t.recipe && !free) { const p = progress(S, t.recipe.cost); c.classList.toggle("ready", p === 1); c.classList.toggle("not", p > 0 && p < 1); c.classList.toggle("none", p === 0); }
-      if (t.kindOf === "item") { const n = S.items[t.id] || 0, b = c.querySelector("b"); if (b && b.textContent !== String(n)) b.textContent = n; c.classList.toggle("none", n === 0); }
-      if (t.kindOf === "gear") c.classList.toggle("worn", GEAR[t.id].slot === "weapon" ? S.bar.includes(t.id) : S.wear[GEAR[t.id].slot] === t.id);
+      const { id, recipe } = c.target;
+      c.classList.toggle("on", chosen?.id === id);
+      if (recipe) { const part = progress(S, recipe.cost); c.classList.toggle("ready", part === 1); c.classList.toggle("not", part > 0 && part < 1); c.classList.toggle("none", part === 0); }
+      else if (!free && !GEAR[id]) { const n = S.items[id] || 0, b = c.querySelector("b"); if (b && b.textContent !== String(n)) b.textContent = n; c.classList.toggle("none", n === 0); }
+      if (GEAR[id]) c.classList.toggle("worn", !recipe && (GEAR[id].slot === "weapon" ? p.bar.includes(id) : p.wear[GEAR[id].slot] === id));
     }
     if ($("detail")) $("detail").replaceWith(detail());
   }
-
   function show(what) { // "bag", "free" or a placed block
-    free = what === "free"; if (free) { what = "bag"; tab = "blocks"; }
-    station = what !== "bag" && Sim.defOf(what).station ? what : null;
-    open = what; chosen = null; shape = stuff = "";
-    if (station) tab = FIRST[station.type]; else if (what === "bag" && !free && !["items", "blocks", "stations", "weapons", "materials"].includes(tab)) tab = "items";
+    free = what === "free";
+    station = what.type && Sim.defOf(what).station ? what.id : null; open = what.type ? what.id : "bag"; chosen = null;
+    if (what.type === "campfire") tab = "food"; else if (!recipes(tab).length || station || free) tab = "blocks";
+    if (station) api.act("opened");
     $("panel").hidden = false; document.body.classList.add("bag-open"); audio.play("click"); render();
   }
   function close() { if (!open) return; free = false; document.body.classList.remove("bag-open"); open = station = chosen = null; cells = []; waiting.length = 0; $("panel").hidden = true; $("panel").replaceChildren(); }
@@ -212,45 +185,50 @@ export function createUi(view, audio, api) { // api: game(), build(id), say(text
   /* ---------- Things you see while playing ---------- */
   // The six slots at the bottom of the screen.
   const slots = Array.from({ length: RULES.slots }, (_, i) => { const b = button("", "slot", (e) => { e.currentTarget.blur(); api.slot(i); }); b.append(el("span", "pic"), el("em", "", String(i + 1)), el("b")); $("hotbar").append(b); return b; });
-  function hotbar(S) {
+  function hotbar(S, p) {
     slots.forEach((c, i) => {
-      const id = S.bar[i], n = !id ? "" : BLOCKS[id] ? Sim.affordable(S, BLOCKS[id].cost) : ITEMS[id] ? S.items[id] || 0 : "", sign = `${id} ${n} ${S.sel === i}`;
+      const id = p.bar[i], n = !id || GEAR[id] ? "" : S.items[id] || 0, sign = `${id} ${n} ${p.sel === i}`;
       if (c.dataset.sign === sign) return;
-      if (c.dataset.id !== String(id)) { c.dataset.id = String(id); c.children[0].replaceChildren(...(id ? [pic(id)] : [])); c.title = id ? (BLOCKS[id] || GEAR[id] || ITEMS[id]).name : "Empty slot"; c.setAttribute("aria-label", `Slot ${i + 1}: ${c.title}`); }
-      c.dataset.sign = sign; c.lastChild.textContent = n; c.classList.toggle("used", n === 0); c.classList.toggle("on", S.sel === i && !!id);
+      if (c.dataset.id !== String(id)) { c.dataset.id = String(id); c.children[0].replaceChildren(...(id ? [pic(id)] : [])); c.title = id ? ITEMS[id].name : "Empty slot"; c.setAttribute("aria-label", `Slot ${i + 1}: ${c.title}`); }
+      c.dataset.sign = sign; c.lastChild.textContent = n; c.classList.toggle("on", p.sel === i && !!id);
     });
   }
+  const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+  const bars = Object.fromEntries(["#hp .now", "#hp .lag", "#xp i", "#clock i", "#boss i"].map((q) => [q, document.querySelector(q)])), set = (q, v) => { bars[q].style.transform = `scaleX(${Math.max(0, Math.min(1, v)).toFixed(3)})`; };
   let shownWeapon, tick = 0, counts = "";
-  function hud(build) {
-    const S = api.game(), p = S.p, set = (sel, v) => { document.querySelector(sel).style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`; };
-    set("#hp .now", p.hp / p.stats.max); set("#hp .lag", p.hp / p.stats.max); set("#xp i", p.xp / Sim.xpNeed(S));
-    const lvl = $("level"); if (lvl.textContent !== String(p.lvl)) { lvl.textContent = p.lvl; lvl.classList.remove("bump"); void lvl.offsetWidth; lvl.classList.add("bump"); }
+  function hud(build, scale) {
+    const S = api.game(), p = api.me(), touch = document.body.classList.contains("touch");
+    set("#hp .now", p.hp / p.stats.max); set("#hp .lag", p.hp / p.stats.max); set("#xp i", S.xp / Sim.xpNeed(S));
+    const lvl = $("level"); if (lvl.textContent !== String(S.lvl)) { lvl.textContent = S.lvl; lvl.classList.remove("bump"); void lvl.offsetWidth; lvl.classList.add("bump"); }
     document.body.classList.toggle("night", !S.day); document.body.classList.toggle("soon", S.left < 6);
     document.body.classList.toggle("low-health", p.hp < RULES.safeHp && !S.over && !document.body.classList.contains("in-menu"));
-    document.querySelector("#phase b").textContent = S.day ? S.night ? `Day ${S.night}` : "Get ready" : `Night ${S.night}`;
-    const left = S.left / (S.day ? S.night ? RULES.day : RULES.start : RULES.night), gone = Math.max(0, Math.min(1, 1 - left));
-    set("#clock i", left);
+    setText(document.querySelector("#phase b"), S.day ? S.night ? `Day ${S.night}` : "Get ready" : `Night ${S.night}`);
+    const left = S.left / S.long, gone = Math.max(0, Math.min(1, 1 - left)); set("#clock i", left);
     $("orb").style.transform = `translate(${gone * 58}px, ${-Math.sin((.08 + gone * .84) * Math.PI) * 17}px)`; $("sky").dataset.part = !S.day ? "night" : gone < .2 && S.night ? "morning" : gone > .75 ? "evening" : "day";
+    const team = S.players.filter((q) => !q.away), waitingFor = team.find((q) => !q.ready);
+    $("ready").hidden = !S.day || S.over || p.down; $("ready").classList.toggle("gold", !p.ready);
+    setText($("ready"), p.ready && waitingFor ? `Waiting for ${waitingFor.name || "your friend"}…` : `Start the night${touch ? "" : " (N)"}`);
+    $("goal").hidden = S.goal >= GOALS.length || p.down; if (S.goal < GOALS.length) setText($("goal").lastElementChild, GOALS[S.goal][1]);
+    $("asleep").hidden = !p.down || S.over;
     const boss = S.mobs.find((m) => MONSTERS[m.type].boss); $("boss").hidden = !boss;
-    if (boss) { document.querySelector("#boss b").textContent = boss.name; set("#boss i", boss.hp / boss.max); }
-    hotbar(S);
-    if (S.wear.weapon !== shownWeapon) { shownWeapon = S.wear.weapon; $("punch").replaceChildren(shownWeapon ? pic(shownWeapon) : "PUNCH"); }
+    if (boss) { setText(document.querySelector("#boss b"), boss.name); set("#boss i", boss.hp / boss.max); }
+    hotbar(S, p);
+    if (p.wear.weapon !== shownWeapon || !$("punch").firstChild) { shownWeapon = p.wear.weapon; $("punch").replaceChildren(shownWeapon ? pic(shownWeapon) : "PUNCH"); }
     const buffs = Object.values(p.buffs), bar = $("buffs"), sign = buffs.map((b) => b.food).join(); if (bar.dataset.sign !== sign) { bar.dataset.sign = sign; bar.replaceChildren(...buffs.map((b) => el("span", "", pic(b.food)))); }
-    buffs.forEach((b, i) => { bar.children[i].style.opacity = b.left < 5 && Math.floor(b.left * 4) % 2 ? .3 : 1; });
+    buffs.forEach((b, i) => { bar.children[i].style.opacity = b.left < 5 && Math.floor(performance.now() / 250) % 2 ? .3 : 1; });
     const box = $("building"); $("stop").hidden = box.hidden = !build;
-    if (build) { const def = BLOCKS[build], now = `${build} ${Object.keys(def.cost).map((id) => S.items[id])}`; if (box.dataset.now !== now) { box.dataset.now = now; box.replaceChildren(pic(build), el("div", "", el("b", "", def.name), def.hp ? `HP ${Math.round(def.hp * p.stats.blockHp)}` : ""), costOf(def.cost)); } } else delete box.dataset.now;
-    const face = !build && !open && !S.over ? Sim.facing(S) : null; $("prompt").hidden = !face;
+    if (build) { const now = `${build} ${S.items[build]}`; if (box.dataset.now !== now) { box.dataset.now = now; box.replaceChildren(pic(build), el("div", "", el("b", "", `${BLOCKS[build].name} x${S.items[build] || 0}`), touch ? "Tap where you want it" : "Click where you want it")); } } else delete box.dataset.now;
+    const face = !build && !open && !S.over && !p.down ? Sim.facing(S, p) : null; $("prompt").hidden = !face;
     if (face) {
-      const below = p.fy > .5, [x, y] = view.project(face.x + .5, face.y + (below ? 1.2 : .5), below ? 0 : 1.75), // keep it off your own head
-         ripe = face.crop && !face.crop.days;
-      $("prompt").textContent = (document.body.classList.contains("touch") ? "" : "Enter: ") + (ripe ? "Harvest" : Sim.defOf(face).station ? "Open" : Sim.defOf(face).form === "planter" && !face.crop ? "Plant" : "Upgrade");
-      $("prompt").style.transform = `translate(${x}px, ${y}px) translate(-50%, ${below ? 0 : -100}%)`;
+      const below = p.fy > .5, [x, y] = view.project(face.x + .5, face.y + (below ? 1.2 : .5), below ? 0 : 1.75); // keep it off your own head
+      setText($("prompt"), (touch ? "" : "Enter: ") + (face.crop && !face.crop.days ? "Harvest" : Sim.defOf(face).station ? "Open" : face.type === "planter" && !face.crop ? "Plant" : "Upgrade"));
+      $("prompt").style.transform = `translate(${x / scale}px, ${y / scale}px) translate(-50%, ${below ? 0 : -100}%)`;
     }
-    if (open && open !== "bag" && ![...S.blocks.values()].includes(open)) close();
+    if (typeof open === "number" && !blockOpen()) close();
     if (open && ++tick % 15 === 0) {
-      const now = JSON.stringify([S.items, S.day, S.wear]);
-      if (now !== counts) { counts = now; refresh(); }
-      const b = open !== "bag" && open; if (b) { const i = document.querySelector("#panel .health i"); if (i) i.style.transform = `scaleX(${b.hp / b.max})`; }
+      const now = JSON.stringify([S.items, S.day, p.wear, p.bar, blockOpen()?.lvl]);
+      if (now !== counts) { counts = now; if (signOf(S) !== known) render(); else refresh(); }
+      const b = blockOpen(), i = b && document.querySelector("#panel .health i"); if (i) i.style.transform = `scaleX(${b.hp / b.max})`;
     }
   }
   const feedCount = new Map();
@@ -262,10 +240,10 @@ export function createUi(view, audio, api) { // api: game(), build(id), say(text
   function notice(text) { const r = el("div", "bad", text); r.addEventListener("animationend", () => r.remove()); for (const o of $("feed").querySelectorAll(".bad")) o.remove(); $("feed").append(r); }
   function banner(text, small = "") { const b = $("banner"); b.replaceChildren(text); if (small) b.append(el("small", "", small)); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
 
-  function levelUp(done) {
-    const S = api.game(), born = performance.now(), sheet = el("div", "sheet", el("h1", "", `Level ${S.p.lvl}!`)), picks = el("div", "picks");
-    const take = (i) => { if (performance.now() - born < 450 || !S.choices) return; Sim.chooseUpgrade(S, i); $("modal").hidden = true; done(); };
-    S.choices.forEach((id, i) => { const u = UPGRADES[id], b = button("", u.rare ? "gold rare" : "blue", () => take(i)); b.style.setProperty("--i", i); b.append(pic(UPGRADE_ICON[id]), el("span", "", u.name), el("small", "", u.text)); picks.append(b); });
+  function levelUp(S, choices, done, note = "") {
+    const born = performance.now(), sheet = el("div", "sheet", el("h1", "", `Level ${S.lvl}!`), el("p", "", `Pick one.${note}`)), picks = el("div", "picks"); let taken = false;
+    const take = (i) => { if (taken || performance.now() - born < 450 || !choices[i]) return; taken = true; closeModal(); done(i); };
+    choices.forEach((id, i) => { const u = UPGRADES[id], b = button("", u.rare ? "gold rare" : "blue", () => take(i)); b.style.setProperty("--i", i); b.append(pic(u.icon), el("span", "", u.name), el("small", "", u.text)); picks.append(b); });
     sheet.append(picks); $("modal").replaceChildren(sheet); $("modal").hidden = false;
     return take;
   }
@@ -273,5 +251,6 @@ export function createUi(view, audio, api) { // api: game(), build(id), say(text
     const row = el("div", "row", ...buttons.map(([text, cls, run]) => button(text, cls, () => { audio.play("click"); run(); })));
     $("modal").replaceChildren(el("div", "sheet", el("h1", "", title), ...body, row)); $("modal").hidden = false;
   }
-  return { show, close, hud, feed, notice, banner, levelUp, modal, pic, el, button, lazy, assignable, upgradeIcon: UPGRADE_ICON, drawPictures, isOpen: () => open, render };
+  const closeModal = () => { $("modal").hidden = true; $("modal").replaceChildren(); };
+  return { show, close, hud, feed, notice, banner, levelUp, modal, closeModal, pic, el, button, lazy, assignable, facts, textOf, drawPictures, isOpen: () => open, render };
 }

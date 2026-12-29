@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
     <title>Wreck &amp; Roll</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
     <script type="module" src="main.js"></script>
 </head>
 <body class="in-menu">
+    <div id="loading"><div><i></i>Wreck &amp; Roll<small>Loading the raft…</small></div></div>
     <canvas id="world"></canvas>
     <canvas id="overlay"></canvas>
     <div id="danger"></div>
@@ -22,8 +23,14 @@
             <div id="buffs"></div>
         </div>
         <div id="phase"><div id="sky"><i id="orb"></i></div><div><b></b><div id="clock"><i></i></div></div></div>
+        <button id="ready" class="gold" hidden></button>
+        <div id="goal" hidden><b>Next</b><span></span></div>
+        <div id="rival"><b></b><span></span><div><i></i></div></div>
+        <div id="waiting" hidden>Your friend is picking an upgrade…</div>
+        <div id="asleep" hidden>You are knocked out. You return in the morning.</div>
         <div id="corner">
             <button id="pause" class="round" aria-label="Pause">II</button>
+            <button id="full" class="round blue" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button id="stop" class="round red" aria-label="Stop building" hidden>&#x2715;</button>
             <button id="free" class="tiny">Free stuff (test)</button>
         </div>

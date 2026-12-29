@@ -30,6 +30,7 @@ export function createAudio(settings) {
   }
   const chord = (notes, gap, length, opts) => notes.forEach((n, i) => tone(n, length, { ...opts, at: ctx.currentTime + i * gap }));
   const wobble = () => .93 + Math.random() * .14;
+  const quack = (v) => { for (const i of [0, .13]) tone(420, .1, { to: 300, type: "sawtooth", vol: .16 * v, at: ctx.currentTime + i }); };
   const SOUNDS = {
     swing: () => hiss(.11, 900, { vol: .1, to: 2200 }),
     hit(e) { tone(170 * wobble(), .1, { to: 60, vol: .4, type: "triangle" }); hiss(.07, 1600, { vol: .28 }); if (e.crit) tone(900, .16, { to: 1500, type: "square", vol: .08 }); },
@@ -47,7 +48,15 @@ export function createAudio(settings) {
     parry: () => { tone(1500, .12, { to: 1100, type: "square", vol: .08 }); hiss(.05, 4000, { vol: .25 }); },
     hurt: () => { tone(220, .2, { to: 90, type: "sawtooth", vol: .16 }); hiss(.1, 400, { vol: .3 }); },
     boom: () => { hiss(.5, 500, { vol: .6, to: 60, type: "lowpass" }); tone(90, .4, { to: 30, vol: .5 }); },
-    shoot: (e) => e.cannon ? (hiss(.25, 400, { vol: .5, to: 80, type: "lowpass" }), tone(120, .2, { to: 40, vol: .4 })) : hiss(.08, 1800, { vol: .14, to: 600 }),
+machine: (e) => (({
+      cannon: () => { hiss(.25, 400, { vol: .5, to: 80, type: "lowpass" }); tone(120, .2, { to: 40, vol: .4 }); }, coconutGun: () => { tone(240, .08, { to: 120, vol: .2, type: "triangle" }); hiss(.08, 1800, { vol: .14, to: 600 }); },
+      glove: () => { tone(300, .14, { to: 700, vol: .15 }); hiss(.08, 500, { vol: .4 }); }, fishSlapper: () => { for (const i of [0, .09]) hiss(.06, 1300, { vol: .35, at: ctx.currentTime + i }); }, eelTank: () => { tone(1800, .16, { to: 300, type: "sawtooth", vol: .1 }); hiss(.14, 5000, { vol: .2 }); },
+      bubbler: () => { for (let i = 0; i < 5; i++) tone(400 + i * 90, .08, { to: 900 + i * 90, vol: .08, at: ctx.currentTime + i * .05 }); }, sprinkler: () => hiss(.3, 3000, { vol: .2, to: 1200 }), duck: () => quack(1),
+    })[e.block]?.()),
+    swoosh: () => hiss(.3, 700, { vol: .3, to: 2600 }), snap: () => { hiss(.05, 2600, { vol: .6 }); tone(180, .1, { to: 60, vol: .4, type: "square" }); }, slip: () => tone(500, .3, { to: 1500, vol: .14 }),
+    zap: () => { tone(1600, .1, { to: 400, type: "sawtooth", vol: .06 }); hiss(.08, 5000, { vol: .1 }); }, freeze: () => { chord([1600, 2100, 2600], .04, .3, { vol: .08 }); hiss(.3, 6000, { vol: .15 }); }, splat: () => { hiss(.2, 500, { vol: .4, to: 200 }); tone(160, .2, { to: 70, vol: .3 }); },
+    special: (e) => ({ conch: () => { tone(146, 1.2, { to: 155, type: "sawtooth", vol: .25, attack: .1 }); tone(220, 1.2, { to: 233, type: "sawtooth", vol: .12, attack: .15 }); }, soda: () => hiss(.5, 5000, { vol: .3 }), gullWhistle: () => { for (let i = 0; i < 3; i++) tone(1300, .16, { to: 900, type: "square", vol: .06, at: ctx.currentTime + i * .2 }); }, cookie: () => chord([1047, 1319, 1568], .06, .2, { vol: .12 }), medusa: () => tone(80, .9, { to: 50, type: "sawtooth", vol: .2 }), smoke: () => hiss(.5, 500, { vol: .4, to: 200 }), bubbleShield: () => chord([600, 800, 1000], .05, .3, { vol: .12 }), pearlHome: () => chord([500, 750, 1000, 1500], .04, .2, { vol: .1 }) }[e.item] || (() => hiss(.25, 700, { vol: .25, to: 1800 })))(),
+    down: () => chord([330, 262, 196], .14, .5, { type: "triangle", vol: .2 }), ready: () => chord([660, 880], .06, .2, { type: "triangle", vol: .15 }), goal: () => chord([784, 988, 1175], .07, .3, { type: "triangle", vol: .14 }),
     eat: () => { for (let i = 0; i < 3; i++) hiss(.05, 900 + i * 200, { vol: .25, at: ctx.currentTime + i * .09 }); tone(600, .2, { to: 900, vol: .1, at: ctx.currentTime + .25 }); },
     plant: () => hiss(.14, 500, { vol: .3, to: 250 }), harvest: () => chord([660, 880, 990], .06, .2, { type: "triangle", vol: .15 }),
     ripe: () => chord([880, 1100], .08, .2, { vol: .08 }),
@@ -65,7 +74,7 @@ export function createAudio(settings) {
   };
   function play(name, e = {}) {
     if (!ctx || !settings.sound || !SOUNDS[name] || ctx.state !== "running") return;
-    const now = performance.now(), gap = { chip: 70, hit: 25, kill: 40, pickup: 35, shoot: 60, swing: 50 }[name] || 0;
+    const now = performance.now(), gap = { chip: 70, hit: 25, kill: 40, pickup: 35, machine: 60, zap: 60, swing: 50 }[name] || 0;
     if (now - (last[name] || 0) < gap) return;
     last[name] = now; SOUNDS[name](e);
   }
@@ -73,9 +82,11 @@ export function createAudio(settings) {
   function schedule() {
     if (ctx.state !== "running" || !settings.music) { nextAt = ctx.currentTime + .1; return; }
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + .05; // the tab was asleep
-    while (nextAt < ctx.currentTime + .2) nextAt += music.step(song(), beat++, nextAt, mood !== "day");
+    while (nextAt < ctx.currentTime + .2) nextAt += music.step(playing(), beat++, nextAt, mood !== "day");
   }
-  const song = () => SONGS[settings.song] ? settings.song : "storm";
+  const song = () => SONGS[settings.song] && !SONGS[settings.song].menu ? settings.song : "storm";
+  let sample = false; // you hear the song you are picking, also in the menu
+  const playing = () => mood === "menu" && !sample ? "duck" : song();
   function restart() { // fade the old tune out and start at the beginning
     beat = 0;
     if (!ctx) return;
@@ -83,5 +94,5 @@ export function createAudio(settings) {
     tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus);
     nextAt = ctx.currentTime + .12;
   }
-  return { start, apply, play, song, choose(id) { settings.song = id; restart(); }, mood(m) { mood = m; } };
+  return { start, apply, play, song, choose(id) { settings.song = id; sample = true; restart(); }, mood(m) { const old = playing(); mood = m; sample = false; if (playing() !== old) restart(); } };
 }

@@ -1,5 +1,5 @@
 // Local helper for benwestinga.com. No dependencies.
-//   node tools/site.mjs preview   run the site on http://127.0.0.1:8000
+//   node tools/site.mjs preview   run the site on http://127.0.0.1:8000, with accounts and two players for Wreck & Roll
 //   node tools/site.mjs lint      find files that would not work on the live server
 //   node tools/site.mjs check     wait until both live domains match origin/main
 import { execFileSync } from "node:child_process";
@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createWreckServer } from "./wreck-server.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOMAINS = ["https://benwestinga.com", "https://www.benwestinga.com"];
@@ -34,7 +35,8 @@ const isPrivate = (path) =>
   path.split("/").some((part) => part.startsWith(".") || PRIVATE_DIRS.has(part.toLowerCase()));
 const isPublic = (path) => isMounted(path) && !isPrivate(path) && extension(path) in TYPES;
 
-function preview() {
+async function preview() {
+  const wreck = await createWreckServer();
   const port = Number(process.env.PORT || 8000);
   const server = createServer(async (request, response) => {
     const send = (status, body, headers = {}) => {
@@ -42,6 +44,7 @@ function preview() {
       response.end(request.method === "HEAD" ? undefined : body);
     };
     try {
+      if (await wreck.handle(request, response)) return;
       const url = new URL(request.url, "http://localhost");
       let path = decodeURIComponent(url.pathname).slice(1);
       if (/[\\:\0]/.test(path) || path.split("/").includes("..")) return send(404, "Not found");
@@ -58,6 +61,7 @@ function preview() {
       send(404, "Not found");
     }
   });
+  server.on("upgrade", wreck.upgrade);
   server.on("error", (error) => {
     console.error(error.code === "EADDRINUSE" ? `Port ${port} is already in use.` : error.message);
     process.exit(1);
