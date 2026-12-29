@@ -70,7 +70,12 @@ async function toggleFull() {
   if (isFull()) { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); else await window.parent.document.exitFullscreen().catch(() => {}); }
   else if (!await goFull()) ui.notice("This browser does not allow fullscreen");
 }
-document.addEventListener("fullscreenchange", () => { document.body.classList.toggle("full", isFull()); if (!isFull() && mode === "play" && role === "solo") pause(); });
+const fullChanged = () => { if (!isFull() && mode === "play" && role === "solo") pause(); };
+document.addEventListener("fullscreenchange", fullChanged);
+if (framed) try {
+  const page = window.parent.document; page.addEventListener("fullscreenchange", fullChanged);
+  addEventListener("pagehide", () => page.removeEventListener("fullscreenchange", fullChanged)); // otherwise the homepage keeps every closed game in memory
+} catch { /* another site */ }
 
 /* ---------- Input ---------- */
 const keys = new Set(), stick = { x: 0, y: 0 };

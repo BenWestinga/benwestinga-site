@@ -1,6 +1,6 @@
 # benwestinga.com
 
-Static site: plain HTML, CSS and JavaScript, no build step. The homepage is intentionally blank for now.
+Static site: plain HTML, CSS and JavaScript, no build step. The homepage shows the games and opens them in a fullscreen layer.
 This repository is public. Never commit credentials, player data, server details or logs.
 
 ## Structure
@@ -9,6 +9,14 @@ This repository is public. Never commit credentials, player data, server details
 - `games/<name>/`: one folder per game, with its own `index.html`, `style.css` and `game.js`. Use lowercase names and relative paths.
 - `assets/`: files shared between pages.
 - `tools/site.mjs`: local helper, not served on the live site.
+- `tools/wreck-server.mjs`: accounts, scores and two-player rooms for Wreck & Roll. Only runs inside the local preview, at `/api/wreck/`. It saves outside the repository, in `WRECK_DATA`.
+
+## Wreck & Roll (`games/wreck-and-roll/`)
+
+- `sim.js` holds all rules and never touches the page. It runs in fixed steps of 1/60 s with seeded dice, so the same seed gives the same game. Change the game only through `act()` and `step()`.
+- `data.js`: items, blocks, gear, monsters, upgrades. `models.js`: 3D shapes. `view.js`: drawing. `ui.js`, `atlas.js`, `profile.js`: screens. `music.js`, `audio.js`: all sound is made in code.
+- `coop.js`: the browser that made the room runs the game and sends it to the other. `net.js`: connection and accounts. Without the server, both two-player modes switch themselves off and the rest works.
+- Test two players with two separate browser profiles, not two tabs.
 
 ## Workflow
 

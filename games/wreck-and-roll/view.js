@@ -116,6 +116,12 @@ const mix = (a, b, t) => a + (b - a) * t;
 const reach = (now, goal, speed, dt) => now + (goal - now) * (1 - Math.exp(-speed * dt));
 const turn = (now, goal, speed, dt) => { let d = (goal - now) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return now + d * (1 - Math.exp(-speed * dt)); };
 
+// Tiny parts, and the thin legs of monsters with many legs, do not get their own shadow. That saves a lot of drawing on a busy night.
+function lightShadow(monster) {
+  const parts = []; monster.traverse((o) => { if (o.isMesh && o.castShadow) parts.push(o); });
+  for (const o of parts) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < (parts.length > 7 ? .24 : .17)) o.castShadow = false; }
+  return monster;
+}
 export function createView(canvas, overlay) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -578,7 +584,7 @@ machine(e) {
       rebuildFloor();
       place(dt); light(dt); S.players.forEach((p, i) => updatePlayer(people[i], p, dt)); for (const f of flags) f.userData.wave(time);
       sync(views.blocks, S.blocks.values(), (b) => makeBlock(b.type), (v, b) => updateBlock(v, b, dt));
-      sync(views.mobs, S.mobs, (m) => makeMonster(m.type, m.variant), (v, m) => updateMob(v, m, dt));
+      sync(views.mobs, S.mobs, (m) => lightShadow(makeMonster(m.type, m.variant)), (v, m) => updateMob(v, m, dt));
       sync(views.loot, S.loot, (l) => { const g = makeItem(l.item); g.scale.setScalar(.85); return g; }, (v, l) => { v.position.set(l.x, l.z + .06 + Math.sin(time * 3 + l.id) * .04, l.y); v.rotation.y = time * 1.4 + l.id; v.visible = l.life > 6 || Math.floor(time * 8) % 2 === 0; });
       sync(views.shots, S.shots, (s) => makeShot(s.kind), (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob) v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
       world.rotation.z = Math.sin(time * .8) * .0035; world.rotation.x = Math.sin(time * .63) * .003;
