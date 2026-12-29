@@ -1,10 +1,10 @@
 // Draws the world of the Campaign around the raft: islands, people, ships, weather and the parts of your own ship.
 import * as T from "../../assets/vendor/three.min.js";
 import { CENTER, key } from "./sim.js";
-import { ZONES, zoneAt, RESOURCES, NIGHTS, edge, nodesOf, ringOf } from "./world.js";
-import { nearPlaces, thingsOf, nodeReady, zoneNow, goalOf, toWorld, toLocal } from "./campaign.js";
-import { SHIP, NODES, THINGS, SCENERY } from "./models-extra.js";
-import { basics, sculpt, makeBlock, shade } from "./models.js";
+import { ZONES, zoneAt, TALL, NIGHTS, edge, natureOf, ringOf } from "./world.js";
+import { nearPlaces, thingsOf, lies, zoneNow, goalOf, toWorld, toLocal } from "./campaign.js";
+import { SHIP, WILDLIFE, THINGS, SCENERY } from "./models-extra.js";
+import { basics, sculpt, makeBlock, makeItem, shade } from "./models.js";
 
 const TAU = Math.PI * 2, REACH = 36; // how far away you still see an island
 const mix = (a, b, t) => a + (b - a) * t;
@@ -31,20 +31,24 @@ const EXTRA = {
   whale: () => [["ball", [1.5, .95, 3], [0, -.1, 0], [0, 0, 0], "#3a5a7a", "wet"], ["ball", [1.3, .6, 2.6], [0, -.45, .2], [0, 0, 0], "#c8d6de", "wet"], ["ball", [1.1, .14, .55], [-.75, .15, -3.5], [.3, .5, .1], "#3a5a7a", "wet"], ["ball", [1.1, .14, .55], [.75, .15, -3.5], [.3, -.5, -.1], "#3a5a7a", "wet"], ...[-1, 1].map((q) => ["ball", [.1, .12, .1], [q * 1.25, .1, 1.7], [0, 0, 0], "#14202a", "wet"])],
   lightBall: () => [["cyl", [.16, .2, .05, 8], [0, 0, 0], [0, 0, 0], "#5a3a22"], ["ball", [.15, .19, .15], [0, .2, 0], [0, 0, 0], "#ffd27a", "glow"]],
 };
-const look = (name) => name === "duck" ? makeBlock("duck") : sculpt(`thing ${name}`, EXTRA[name] || THINGS[name] || NODES[name] || SCENERY[name]);
+const look = (name) => name === "duck" ? makeBlock("duck") : sculpt(`thing ${name}`, EXTRA[name] || THINGS[name] || WILDLIFE[name] || SCENERY[name]);
+// A tree between you and the camera becomes thin, so you never lose yourself in a forest.
+const thin = new Map(), thinner = (m) => { if (!thin.has(m)) { const c = m.clone(); c.transparent = true; c.opacity = .22; c.depthWrite = false; thin.set(m, c); } return thin.get(m); };
 
 export function createWorldView(scene, shared, tools) { // tools: burst, ring
   const root = new T.Group(), sea = new T.Group(); scene.add(root, sea);
-  const places = new Map(), shaking = new Map(); let S = null, ship = null, shipSign = "", floats = [], glow = 0, flash = 0;
+  const places = new Map(); let S = null, ship = null, shipSign = "", floats = [], glow = 0, flash = 0;
   const drops = Array.from({ length: 130 }, () => ({ x: Math.random(), y: Math.random(), v: .6 + Math.random() * .8 }));
 
   function stateOf(t) { const s = S.sea, done = s.done[t.id]; return t.t === "chest" ? done ? "chestOpen" : "chest" : t.t === "gate" ? done ? "gateOpen" : "gate" : t.t === "machine" ? t.look || (done ? "machineOn" : "machine") : t.t === "beacon" ? done ? "beaconOn" : "beacon" : t.t === "dig" ? done ? "dugSpot" : "digSpot" : { stone: "stone", note: "note", totem: "totemStone", altar: "altar", board: "board", poke: t.look, npc: t.look, deco: t.look }[t.t]; }
   function makePlace(p) {
-    const g = new T.Group(), v = { p, g, things: new Map(), nodes: new Map() };
+    const g = new T.Group(), v = { p, g, things: new Map(), trees: [], finds: [] };
     if (p.barge) g.add(look("barge"));
     else {
       const land = v.land = new T.Mesh(landGeometry(p), basics().matte); land.receiveShadow = true; g.add(land);
-      for (const n of nodesOf(p)) { const o = new T.Group(), body = look(RESOURCES[n.type].look || n.type); o.add(body); o.position.set(n.x - p.x, heightAt(p, n.x, n.y), n.y - p.y); o.rotation.y = n.turn; const k = .88 + (n.turn * 7 % 1) * .3; o.scale.setScalar(k); g.add(o); v.nodes.set(n.id, { n, o, size: k, up: 1 }); }
+      const { wild, finds } = natureOf(p), lay = (o, n, size) => { o.position.set(n.x - p.x, heightAt(p, n.x, n.y), n.y - p.y); o.rotation.y = n.turn; o.scale.setScalar(size * (.88 + (n.turn * 7 % 1) * .3)); g.add(o); return o; };
+      for (const n of wild) { const o = lay(look(n.type), n, n.size || 1); if (TALL.has(n.type)) { const meshes = []; o.traverse((m) => { if (m.isMesh) meshes.push([m, m.material]); }); v.trees.push({ n, meshes, thin: false }); } }
+      for (const f of finds) { const o = lay(makeItem(f.item), f, .95); o.position.y += .07; o.rotation.set((f.turn % .5) - .25, f.turn, (f.turn * 3 % .6) - .3); v.finds.push({ f, o }); }
     }
     root.add(g); return v;
   }
@@ -64,8 +68,10 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
       }
     });
     for (const [id, o] of v.things) if (!seen.has(id)) { o.g.removeFromParent(); v.things.delete(id); }
-    for (const [id, o] of v.nodes) {
-      const on = nodeReady(S, o.n); o.up = Math.max(0, Math.min(1, o.up + (on ? dt * 1.5 : -dt * 4))); o.o.visible = o.up > .02; const s = shaking.get(id) || 0; if (s > 0) shaking.set(id, s - dt); o.o.rotation.z = s > 0 ? Math.sin(time * 45) * s * .35 : on ? 0 : (1 - o.up) * 1.3; o.o.scale.setScalar(o.size * (on ? Math.max(.05, o.up) : 1));
+    for (const { f, o } of v.finds) o.visible = lies(S, f);
+    for (const t of v.trees) {
+      const at = toLocal(S, t.n.x, t.n.y), dy = at.y - me.y, hides = !me.steer && dy > .1 && dy < 3.1 && Math.abs(at.x - me.x) < 1.25;
+      if (hides !== t.thin) { t.thin = hides; for (const [m, was] of t.meshes) m.material = hides ? thinner(was) : was; }
     }
   }
   const inner = (p, t) => { const q = p.things.find((o) => o.behind === t.id); return [t.x - q.x, t.y - q.y]; };
@@ -83,8 +89,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
   }
 
   return {
-    setGame(state) { S = state; for (const v of places.values()) drop(v); places.clear(); shaking.clear(); ship?.removeFromParent(); ship = null; for (const f of floats) f.o.removeFromParent(); floats = []; glow = flash = 0; },
-    shake(id) { shaking.set(id, .3); },
+    setGame(state) { S = state; for (const v of places.values()) drop(v); places.clear(); ship?.removeFromParent(); ship = null; for (const f of floats) f.o.removeFromParent(); floats = []; glow = flash = 0; },
     flash() { flash = 1; },
     // Height of whatever is under this spot, or null for open water.
     ground(x, y) {

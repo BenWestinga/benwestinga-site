@@ -187,7 +187,7 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
   }
   const S0 = () => api.game();
   // A panel with its own contents. sign: changes when it must be drawn again.
-  function page(title, picture, make, sign, cls = "") { free = false; station = chosen = null; open = { title, picture, make, sign, cls }; $("panel").hidden = false; document.body.classList.toggle("bag-open", cls !== "wide"); audio.play("click"); render(); }
+  function page(title, picture, make, sign, cls = "") { free = false; station = chosen = null; open = { title, picture, make, sign, cls }; $("panel").hidden = false; document.body.classList.toggle("bag-open", !cls); audio.play("click"); render(); }
   function show(what) { // "bag", "free" or a placed block
     free = what === "free";
     station = what.type && Sim.defOf(what).station ? what.id : null; open = what.type ? what.id : "bag"; chosen = null;

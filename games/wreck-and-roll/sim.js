@@ -557,7 +557,6 @@ export function swing(S, p, aim) {
 function attack(S, p, aim) {
   if (p.cd > 0 || p.steer) return;
   const w = weaponOf(p), s = p.stats, list = swing(S, p, aim);
-  if (S.sea && !list.some((m) => !m.home || m.mad > 0) && Sea.chop(S, p, w)) return;
   const dmg = weaponDamage(S, p) * s.dmg * buff(p, "dmg"), knock = w.knock * s.knock, times = roll(S) < s.double ? 2 : 1;
   if (w.ranged) {
     const aim = Math.atan2(p.fy, p.fx), n = (w.pellets || 1) + s.arrows - 1;
@@ -632,6 +631,9 @@ function moveMob(S, m, dx, dy, attacking) {
   if (!wall) { m.x += dx; m.y += dy; return; }
   if (!wallAt(m.x + dx, m.y)) m.x += dx;
   else if (!wallAt(m.x, m.y + dy)) m.y += dy;
+  if (defOf(wall).safe) { // it cannot break this one, so it walks around it
+    const go = Math.hypot(dx, dy) * (m.id % 2 ? 1 : -1), flat = wallAt(m.x, m.y + dy); for (const w of [go, -go]) { const x = m.x + (flat ? w : 0), y = m.y + (flat ? 0 : w); if (!wallAt(x, y)) { m.x = x; m.y = y; break; } }
+  }
   if (attacking) biteBlock(S, m, wall);
 }
 function biteBlock(S, m, b) {
@@ -658,7 +660,8 @@ function updateMob(S, m, dt) {
   if (m.burnFor > 0) { m.burnFor -= dt; hurtMob(S, m, m.burn * dt, m.x, m.y, 0, S.players[m.by]); if (m.dead) return; }
   if (Math.abs(m.vx) + Math.abs(m.vy) > .05) moveMob(S, m, m.vx * dt, m.vy * dt, false);
   const drag = Math.exp(-7 * dt); m.vx *= drag; m.vy *= drag;
-  if (S.day && !m.home && !m.chase) { // sunlight: back into the sea
+  if (m.chase > 0) m.chase = Math.max(0, m.chase - dt); // climbed on board by day; after a while it gives up
+  if (S.day && !m.home && !(m.chase > 0)) { // sunlight: back into the sea
     const dx = m.x - CENTER, dy = m.y - CENTER, d = Math.hypot(dx, dy) || 1;
     m.x += dx / d * 5 * dt; m.y += dy / d * 5 * dt; m.angle = Math.atan2(dx, dy);
     if (d > 13) m.dead = true;
@@ -758,7 +761,8 @@ function updateLoot(S, dt) {
     l.life -= dt;
     l.vz -= 12 * dt; l.z = Math.max(0, l.z + l.vz * dt);
     l.x += l.vx * dt; l.y += l.vy * dt; l.vx *= drag; l.vy *= drag;
-    if (!S.sea && !S.floor.has(key(l.x, l.y))) { l.x += (CENTER - l.x) * dt * 1.2; l.y += (CENTER - l.y) * dt * 1.2; }
+    if (!S.floor.has(key(l.x, l.y)) && (!S.sea || l.life < 1e6 && Math.hypot(l.x - CENTER, l.y - CENTER) < 12 && !Sea.landUnder(S, l.x, l.y))) { // what monsters drop in the water floats to the raft
+      l.x += (CENTER - l.x) * dt * 1.2; l.y += (CENTER - l.y) * dt * 1.2; }
     const p = team.sort((a, b) => dist(a, l) - dist(b, l))[0];
     if (!p) continue;
     const d = dist(l, p), pulled = d < p.stats.magnet || magnets.some((b) => Math.hypot(b.x + .5 - l.x, b.y + .5 - l.y) < 4 + b.lvl);
@@ -835,7 +839,7 @@ export function step(S, inputs, dt) {
     if (S.boss && S.left < S.long - 6) { spawnMonster(S, S.boss, "normal", CENTER, -7); S.boss = null; }
     if (S.left > 4 && (S.spawn -= dt) <= 0) {
       S.spawn = (S.sea ? Sea.pace(S) : Math.max(.6, 2.9 - S.night * .11)) / (S.players.filter((p) => !p.away).length > 1 ? 1.5 : 1);
-      if (S.mobs.length < (S.sea ? 24 * Math.max(1, S.players.length * .7) : RULES.maxMonsters)) spawnWave(S);
+      if (S.mobs.length < (S.sea ? 7 + S.sea.threat * .5 : RULES.maxMonsters)) spawnWave(S);
     }
   }
   const here = S.players.filter((p) => !p.away);
@@ -858,7 +862,7 @@ export function pack(S) { return JSON.stringify({ ...S, chart: S.chart && Sea.pa
 export function unpack(text) {
   const S = JSON.parse(text);
   if (S.chart) S.chart = Sea.unpackChart(S.chart);
-  if (S.sea) S.sea = { a: 0, v: 0, w: 0, ...S.sea }; // saved before the raft could turn
+  if (S.sea) { S.sea.a ??= 0; S.sea.v ??= 0; S.sea.w ??= 0; S.sea.taken ||= {}; } // saved before the raft could turn
   S.seen = new Set(S.seen); S.floor = new Map(S.floor.map((k) => [k, 1])); S.blocks = new Map(S.blocks.map((b) => [key(b.x, b.y), b])); S.events = [];
   return S;
 }

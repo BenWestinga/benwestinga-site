@@ -1,7 +1,7 @@
 // The atlas in the main menu: everything that exists in the game, with pictures and where to get it.
 import { ITEMS, CROPS, BLOCKS, GEAR, RECIPES, MONSTERS, VARIANTS, UPGRADES } from "./data.js";
 import { RARITY } from "./blueprints.js";
-import { PLACES, RESOURCES, ZONES, zoneAt } from "./world.js";
+import { PLACES, ZONES, zoneAt } from "./world.js";
 
 const TABS = {
   monsters: ["Monsters", "mob:crab:normal"], blocks: ["Blocks", "wallStone"], weapons: ["Weapons", "cutlass"], armor: ["Armor", "chest.iron"], specials: ["Special", "bomb"],
@@ -11,7 +11,7 @@ const HABITS = { fly: "Flies over walls", ranged: "Shoots from a distance", char
 
 // Where something lives or grows in the Campaign.
 const homes = (id) => { const list = Object.values(ZONES).filter((z) => z.mobs.includes(id)).map((z) => z.name); for (const p of Object.values(PLACES)) if (!p.hidden) for (const t of p.things) if (t.boss === id || t.guards?.includes(id)) list.push(t.boss ? p.name : ZONES[zoneAt(p.x, p.y)].name); return [...new Set(list)].slice(0, 4).join(", "); };
-const grows = (id) => Object.keys(RESOURCES).filter((n) => RESOURCES[n].gives[0] === id).flatMap((n) => Object.values(ZONES).filter((z) => z.nodes[n]).map((z) => z.name));
+const lies = (id) => Object.values(ZONES).filter((z) => z.finds[id]).map((z) => z.name);
 export function createAtlas(ui) {
   const { el, pic, button } = ui;
   let tab = "monsters", chosen = null, detail;
@@ -26,7 +26,7 @@ export function createAtlas(ui) {
     if (text) out.push(el("p", "", text));
     if (numbers.length) out.push(el("div", "stats", ...numbers));
     if (it.blueprint) { const tag = el("i", "rarity", `${RARITY[it.blueprint][0]} blueprint`); tag.style.background = RARITY[it.blueprint][1]; out.push(tag, el("p", "", "You can only make this when you have found its blueprint. Look in your Collection.")); }
-    const lands = [...new Set(grows(id))]; if (lands.length) out.push(el("p", "", `Campaign: on islands in ${lands.join(", ")}`));
+    const lands = lies(id); if (lands.length) out.push(el("p", "", `Campaign: lies on islands in ${lands.join(", ")}`));
     if (it.odds && it.night < 99) out.push(el("p", "", `Dropped by monsters from night ${it.night}`));
     const by = Object.values(MONSTERS).filter((m) => m.loot.includes(id)).map((m) => m.name);
     if (by.length) out.push(el("p", "", `Most often from: ${by.slice(0, 8).join(", ")}`));

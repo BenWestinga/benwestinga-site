@@ -343,3 +343,14 @@ p.drawing { color: #1d6fae; } .cell.drawing { box-shadow: inset 0 -4px 0 #a07f4a
 .account:has(form) { grid-template-columns: min(360px, 100%); justify-content: center; } #goal b { white-space: nowrap; } .marks button.tiny { background: #3a2a20; } .marks button.tiny.gold { background: #7a5a2a; outline: 3px solid var(--gold); }
 @media (min-width: 761px) and (min-height: 481px) { #hud #free { position: fixed; left: 14px; bottom: 16px; } }
 @media (max-width: 760px) { #hud #free { position: fixed; right: 12px; top: 250px; margin: 0; } }
+
+/* Talking: a box at the bottom with what they say and what you can answer. */
+#panel.talk { inset: auto auto 104px 50%; transform: translateX(-50%); width: min(640px, calc(100vw / var(--ui) - 24px)); height: auto; max-height: calc(100vh / var(--ui) - 210px); animation: none; }
+#panel.talk header canvas { width: 72px; height: 72px; margin: -18px 0 -4px; }
+#panel.talk #list { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; overflow-y: auto; }
+#panel.talk #list > * { margin: 0; } #panel.talk #list > canvas { align-self: center; }
+.answers { display: grid; gap: 6px; }
+#panel .answer { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 14px 6px 8px; font-size: 17px; text-align: left; color: var(--ink); text-shadow: none; background: #fff8e4; border: 3px solid var(--wood-light); border-radius: 12px; box-shadow: none; }
+#panel .answer.on, #panel .answer:hover { background: #ffdf7a; border-color: var(--gold-dark); } #panel .answer:disabled { opacity: .5; }
+.touch .answer kbd { display: none; } .touch .answer { padding-left: 14px !important; }
+@media (max-width: 760px), (max-height: 480px) { #panel.talk { left: 6px; right: 6px; bottom: 6px; width: auto; transform: none; max-height: 78vh; } }

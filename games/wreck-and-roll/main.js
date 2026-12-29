@@ -147,13 +147,19 @@ function useSlot(i) {
 function toggleBag() { if (ui.isOpen()) { ui.close(); audio.play("click"); } else if (!P().down) { stopBuilding(); ui.show("bag"); } }
 function toggleMap() { if (!S.sea) return ui.notice("The map is for the Campaign"); if (ui.isOpen()) { const map = ui.isOpen().cls === "wide"; ui.close(); if (map) return; } sea.map(); }
 function interact() {
-  if (ui.isOpen()) return ui.close();
+  if (ui.isOpen()) return ui.isOpen().cls === "talk" ? sea.answer() : ui.close();
   const f = !building() && Sim.focus(S, P()); if (!f) return;
   if (f.kind === "steer") act("steer"); else if (f.kind === "touch") act("touch", f.id); else if (f.kind === "harvest") act("harvest", f.b.x, f.b.y); else ui.show(f.b);
 }
 const DO = { use, cancel, act: interact, bag: toggleBag, map: toggleMap, turn() { if (building()) { turn = (turn + 1) & 3; audio.play("click"); } }, ready() { act("ready"); } };
 function pressed(code) { // a key or a mouse button
   const action = controls.actionOf(code);
+  if (ui.isOpen()?.cls === "talk") { // choose what you say
+    if (/^Digit[1-9]$/.test(code)) return sea.answer(Number(code[5]) - 1);
+    if (action === "up" || action === "down") return sea.choose(action === "up" ? -1 : 1);
+    if (["use", "act"].includes(action) || code === "Space" || code === "Enter") return sea.answer();
+    if (action === "cancel") ui.close(); return;
+  }
   if (/^Digit[1-6]$/.test(code)) return useSlot(Number(code[5]) - 1);
   if (!action || !DO[action]) return;
   if (ui.isOpen() && !["bag", "act", "map"].includes(action)) { if (action === "cancel") ui.close(); return; }
@@ -454,7 +460,7 @@ function flush() {
 function choices() { // shows your upgrade cards, and closes them when the computer picked for you
   const p = P(), sign = p.choices ? `${S.lvl} ${Object.values(p.taken).reduce((a, b) => a + b, 0)} ${p.choices}` : "";
   if (mode === "level" && sign !== picked) { closeModal(); mode = "play"; takeUpgrade = null; }
-  if (sign && mode === "play" && picked !== sign) {
+  if (sign && mode === "play" && picked !== sign && ui.isOpen()?.cls !== "talk") { // never in the middle of a conversation
     picked = sign; mode = "level";
     takeUpgrade = ui.levelUp(S, p.choices, (i) => { mode = "play"; takeUpgrade = null; act("choose", i); }, role === "solo" ? "" : " After 25 seconds you get the first one.");
   }
@@ -478,7 +484,7 @@ function update(now) { // the game itself, without drawing
   if (role === "host" && line && mode !== "lost") host.send(S, events, dt);
   if (role === "versus" && line && now - lastStatus > 1000) { lastStatus = now; status(0); judge(); }
   if (!["over", "lost", "pause"].includes(mode)) choices();
-  if (now - counted > 45000) { counted = now; countSoon(); }
+  if (now - counted > (account.signed() ? 45000 : 1500)) { counted = now; if (account.signed()) countSoon(); else if (!["over", "lost"].includes(mode)) account.send(S); } // without a server you see what you earned right away
   return dt;
 }
 function frame(now) {

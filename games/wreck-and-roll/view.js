@@ -128,7 +128,6 @@ const skyShader = {
     }`,
 };
 
-const CHIPS = { palm: "#8a6038", pine: "#6b4a32", snowPine: "#e8f4fa", deadTree: "#5c5048", charTree: "#2a2322", mushroom: "#7ac04a", sporeCap: "#b6d957", scrapHeap: "#8a5a34", pearlShell: "#dfe8f0", frostSpike: "#bff1ff", emberVent: "#ff8a2a", inkPool: "#4a3a9a", crate: "#a8794a", ironRock: "#c0a890", goldRock: "#f0c040", crystalRock: "#c98bff", starRock: "#bcd0ff" };
 const mix = (a, b, t) => a + (b - a) * t;
 const reach = (now, goal, speed, dt) => now + (goal - now) * (1 - Math.exp(-speed * dt));
 const turn = (now, goal, speed, dt) => { let d = (goal - now) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return now + d * (1 - Math.exp(-speed * dt)); };
@@ -274,8 +273,6 @@ machine(e) {
     stroke(e) { ring(e.x, e.y, "#cfeff7", 1, .7); burst(e.x + e.fx * .5, -.3, e.y + e.fy * .5, "#e2f8ff", 6, { up: 2.6, speed: 1.1, size: .07, low: -.45 }); },
     gasp(e) { burst(e.x, -.2, e.y, "#9fdcf2", 12, { up: 2, speed: .8, size: .1, low: -.4 }); say(e.x, e.y, "Out of breath!", "#ffb0a0", 1.1, .8); shake = Math.max(shake, .1); },
     word(e) { say(e.x, e.y, e.text, e.color); },
-    chop(e) { land.shake(e.id); burst(e.x, .7, e.y, CHIPS[e.node] || "#85888c", 6, { size: .08, up: 2.5 }); },
-    fell(e) { burst(e.x, .7, e.y, CHIPS[e.node] || "#85888c", 26, { size: .13, up: 4 }); burst(e.x, .4, e.y, "#d8ccb4", 10, { up: 1.4, size: .14 }); shake = Math.max(shake, .06); },
     warn(e) { ring(e.x, e.y, "#ffe27a", 1.2, 1.2); }, cast(e) { ring(e.x, e.y, "#e8fbff", .7, .5); burst(e.x, -.3, e.y, "#d4f3ff", 5, { up: 2, size: .06, low: -.45 }); },
     strike(e) { land.flash(); let x = e.x, y = e.y; for (let i = 0; i < 26; i++) { x = mix(x, e.x, .3) + (Math.random() - .5) * .45; y = mix(y, e.y, .3) + (Math.random() - .5) * .25; for (let k = 0; k < 2; k++) bits.push({ x, y: .1 + i * .28 + k * .14, z: y, vx: 0, vz: 0, vy: 0, size: .13, color: "#dfeaff", glow: true, low: 0, life: .22, max: .22, r: 0 }); } ring(e.x, e.y, "#ffffff", 1.6, .4); burst(e.x, .2, e.y, "#ffe27a", 18, { glow: true, speed: 4 }); shake = Math.max(shake, .25); },
     whale(e) { ring(e.x, e.y, "#e8fbff", 5, 1); burst(e.x, 0, e.y, "#e8f8ff", 50, { up: 8, speed: 3, size: .14, low: -.45, life: 1.1 }); },

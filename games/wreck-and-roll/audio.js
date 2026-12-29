@@ -71,8 +71,6 @@ machine: (e) => (({
     stroke: () => hiss(.28, 900 * wobble(), { vol: .16, to: 420, q: .8 }),
     gasp: () => { tone(300, .25, { to: 120, vol: .25 }); for (let i = 0; i < 5; i++) tone(350 + Math.random() * 300, .08, { to: 900, vol: .1, at: ctx.currentTime + i * .06 }); },
     // Campaign
-    chop: (e) => { if (/Rock|rock|Heap|Shell|Spike|Vent/.test(e.node)) { tone(900 * wobble(), .07, { to: 600, type: "square", vol: .07 }); hiss(.05, 3200, { vol: .25 }); } else { tone(210 * wobble(), .08, { to: 110, type: "triangle", vol: .4 }); hiss(.05, 1200, { vol: .25 }); } },
-    fell: () => { hiss(.4, 900, { vol: .35, to: 200 }); tone(140, .25, { to: 50, vol: .4, type: "triangle", at: ctx.currentTime + .08 }); },
     steer: () => { for (const i of [0, .08, .16]) hiss(.04, 700, { vol: .25, at: ctx.currentTime + i }); }, bump: () => { tone(95, .2, { to: 45, vol: .45, type: "triangle" }); hiss(.15, 400, { vol: .25 }); },
     zone: () => chord([262, 330, 392, 494], .16, 1, { type: "triangle", vol: .13 }), found: () => chord([523, 659, 880], .09, .45, { type: "triangle", vol: .15 }), news: () => chord([587, 784], .1, .35, { type: "triangle", vol: .13 }),
     talk: () => { for (let i = 0; i < 4; i++) tone(260 + Math.random() * 160, .07, { type: "triangle", vol: .16, at: ctx.currentTime + i * .08 }); }, read: () => hiss(.12, 2600, { vol: .2, to: 1500 }),

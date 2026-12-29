@@ -99,7 +99,7 @@ const palm = () => [...[0, 1, 2, 3, 4].map((i) => ["cyl", [.09 - i * .008, .11 -
 const rockOf = (c, spot, glow) => [["ball", [.42, .34, .38], [-.05, .22, 0], [.2, .4, .1], c], ["ball", [.28, .24, .26], [.3, .15, .14], [0, .8, .4], c], ["ball", [.2, .18, .2], [-.28, .12, .26], [0, .2, 0], c], ...(spot ? [[0, .46, .24], [-.3, .3, .24], [.22, .3, .32], [.36, .32, -.02], [-.1, .54, -.05]].map((p, i) => ["ball", [.085, .07, .075], p, [i, i, 0], spot, glow ? "glow" : "metal"]) : [])];
 const pine = (c, tip) => [["cyl", [.09, .12, .5, 8], [0, .25, 0], O, "#5a4030"], ["cone", [.62, .8, 9], [0, .8, 0], O, c], ["cone", [.48, .7, 9], [0, 1.25, 0], [0, .4, 0], c], ["cone", [.32, .6, 9], [0, 1.7, 0], [0, .8, 0], tip]];
 const deadTree = (c) => [["cyl", [.08, .15, 1.3, 7], [0, .65, 0], [0, 0, .08], c], ...[[.3, 1.2, .9], [-.32, 1.1, -.8], [.1, 1.5, .25]].map(([x, y, r], i) => ["cap", [.045, .55], [x, y, i * .1 - .1], [i * .4, 0, -r], c])];
-export const NODES = { // things you can chop or mine
+export const WILDLIFE = { // what grows and stands on islands
   palm, pine: () => pine("#2f6a45", "#3d8055"), snowPine: () => pine("#3f7a6a", "#f3fbff"), deadTree: () => deadTree("#5c5048"),
   charTree: () => [...deadTree("#2a2322"), ["ball", [.05], [.45, 1.42, .1], O, "#ff7a2a", "glow"], ["ball", [.04], [-.05, .5, .13], O, "#ff7a2a", "glow"]],
   rock: () => rockOf("#85888c"), ironRock: () => rockOf("#74706c", "#c0a890"), goldRock: () => rockOf("#6d6a68", "#f0c040"),

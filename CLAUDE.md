@@ -15,10 +15,12 @@ This repository is public. Never commit credentials, player data, server details
 
 - `sim.js` holds all rules and never touches the page. It runs in fixed steps of 1/60 s with seeded dice, so the same seed gives the same game. Change the game only through `act()` and `step()`.
 - `data.js`: items, blocks, gear, monsters, upgrades. `models.js`: 3D shapes. `view.js`: drawing. `ui.js`, `atlas.js`, `profile.js`: screens. `music.js`, `audio.js`: all sound is made in code.
-- `world.js`, `campaign.js`, `blueprints.js`: the Campaign world, its rules, and the blueprint items. The raft stays around (4.5, 4.5); `S.sea.x/y` is where that spot lies in the world. `worldview.js`, `chart.js`, `seaui.js` show it.
+- `world.js`, `campaign.js`, `blueprints.js`: the Campaign world, its rules, and the blueprint items. The raft stays around (4.5, 4.5) and never turns; `S.sea.x/y` is where that spot lies in the world and `S.sea.a` which way the raft points. Always go through `toWorld` and `toLocal`. `worldview.js`, `chart.js`, `seaui.js` show it.
 - `progress.js`, `cosmetics.js`: achievements, rewards, scores. Shared by browser and server; the server decides. A run counts each number only above its highest value so far, so loading an old save never pays twice.
 - `account.js`, `hub.js`, `saves.js`, `loading.js`, `controls.js`: progress, collection and best players, Campaign saves, the screen before a game, keys.
-- `coop.js`: the browser that made the room runs the game and sends it to the other. `net.js`: connection and accounts. Without the server, both two-player modes switch themselves off and the rest works.
+- `coop.js`: the browser that made the room runs the game and sends it to the other. `net.js`: connection and accounts. Without the server, both two-player modes switch themselves off and the rest works. The Campaign is for one player.
+- Accounts are switched off in the game (`ACCOUNTS` in `net.js`): later there will be one account for the whole website. Until then everybody plays as a guest and progress stays in the browser.
+- The game picks the music that fits the moment (`MOODS` in `audio.js`).
 - Test two players with two separate browser profiles, not two tabs.
 
 ## Workflow
