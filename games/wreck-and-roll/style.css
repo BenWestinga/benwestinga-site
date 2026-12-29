@@ -399,3 +399,4 @@ p.drawing { color: #1d6fae; } .cell.drawing { box-shadow: inset 0 -4px 0 #a07f4a
 .account.one { display: grid; grid-template-columns: 1fr; justify-items: start; gap: 12px; } .join { display: flex; gap: 14px; align-items: center; justify-content: center; padding: 8px 12px; } .join p { margin: 0; }
 .versions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .versions > div { display: grid; gap: 4px; align-content: start; padding: 12px; background: #fff8; border: 3px solid #22130d; border-radius: 12px; text-align: left; } @media (max-width: 760px) { .versions { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .volume { grid-template-columns: 38px 66px 1fr 40px; gap: 8px; font-size: 16px; } .volume canvas { width: 38px; height: 38px; } .atlas .detail > canvas { width: 130px; height: 130px; } }
+@media (max-height: 480px) and (max-width: 1000px) { #home { gap: 2.2vw; } #home > div { font-size: 13px; gap: 6px; } }

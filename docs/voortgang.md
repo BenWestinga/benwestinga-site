@@ -1,6 +1,6 @@
 # Wreck & Roll: voortgang van de grote uitbreiding
 
-Herstelpunt: Git-tag `voor-campaign`. Terug: `git checkout voor-campaign`. Accounts staan buiten de repo; de server maakt voor elke migratie een kopie (`accounts.json.v1`).
+Herstelpunt: Git-tag `voor-campaign`. Terug: `git checkout voor-campaign`. Accounts staan buiten de repo.
 
 ## Ontwerpkeuzes
 - Het vlot staat vast rond (4,5 / 4,5); `S.sea.x/y` is de plek van het vlot in de wereld en `S.sea.a` de richting. Varen verschuift en draait de wereld.
@@ -36,10 +36,19 @@ Herstelpunt: Git-tag `voor-campaign`. Terug: `git checkout voor-campaign`. Accou
 - [x] Campaign resetten met twee vragen
 - [x] Achievements verschijnen meteen (binnen 2 seconden)
 
+## Derde ronde
+- [x] Campaign als levels op een kaart met mist, sterren per level, alles bewaard
+- [x] Endless: munten, elke derde nacht een baas en daarna een koopman, minder vijanden, laatste 10 seconden rustig, ook 's nachts bouwen
+- [x] Watermonsters, piratenvlotten, bazen met meer aanvallen, schoten die doorvliegen
+- [x] Toernooi met acht vlotten; bots vullen lege plekken
+- [x] Muziek met 17 liedjes, geluid en muziek van 0 tot 100, eigen toetsen
+- [x] Grotere plaatjes, vraagtekens in de Atlas, rustigere kleuren, nieuwe Collection
+- [x] Hoofdwebsite met één account voor alles, profiel en beheer (alleen op de eigen computer, zie `accounts.md`)
+
+Getest: 40 automatische tests van accounts en opslag, twee browsers met hetzelfde account, conflict, uitgelogd raken, broertje op dezelfde computer, speelrobots door de hele Campaign, en de bestanden op een server zonder accounts (zoals benwestinga.com).
+
 ## Bewust niet of nog niet
-- Toernooien: overal "Coming soon".
+- Accounts, ranglijsten en samen spelen werken online pas als er een server is. Dat gaat met Job.
 - De Campaign is alleen voor één speler.
-- Accounts: uit in het spel. Komen later voor de hele website (wacht op de prompt van Ben, server is voor Job).
-- De browser speelt het spel, dus een knappe vals speler kan binnen de grenzen van de servercontrole nog iets verzinnen.
-- Niet getest: echte telefoon, twee computers over internet, sessies van uren, moeilijkheid voor echte beginners.
-- Voor livegang: spelserver bij Job, knop "Free stuff (test)" weghalen, toestemming van Ben.
+- De browser speelt het spel, dus een knappe valsspeler kan binnen de grenzen van de servercontrole nog iets verzinnen.
+- Niet getest: echte telefoon, twee computers over internet, sessies van uren, moeilijkheid voor echte beginners. Niemand van buiten heeft de beveiliging bekeken.

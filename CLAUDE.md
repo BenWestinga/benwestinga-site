@@ -1,6 +1,6 @@
 # benwestinga.com
 
-Static site: plain HTML, CSS and JavaScript, no build step. The homepage shows the games and opens them in a fullscreen layer.
+Static site: plain HTML, CSS and JavaScript, no build step. The homepage shows the games and opens them in a fullscreen layer. It also has accounts for the whole website, but only in the local preview: the live site has no server for them, sees that, and shows only the games.
 This repository is public. Never commit credentials, player data, server details or logs.
 
 ## Structure
@@ -9,7 +9,9 @@ This repository is public. Never commit credentials, player data, server details
 - `games/<name>/`: one folder per game, with its own `index.html`, `style.css` and `game.js`. Use lowercase names and relative paths.
 - `assets/`: files shared between pages.
 - `tools/site.mjs`: local helper, not served on the live site.
-- `tools/wreck-server.mjs`: accounts, progress, Campaign saves, best players and two-player rooms for Wreck & Roll. Only runs inside the local preview, at `/api/wreck/`. It saves outside the repository, in `WRECK_DATA`.
+- `tools/serve.mjs`, `tools/accounts/`: the local server with accounts, saves, the owner's page and the commands. Read `docs/accounts.md` before changing it. It saves outside the repository, in `SITE_DATA` or `WRECK_DATA`.
+- `assets/site/`: the browser side of accounts and saves. The homepage and every game use these two files; never build a second login.
+- `tools/wreck-server.mjs`: what players earn in Wreck & Roll, best players and rooms for two to eight players, at `/api/wreck/`. Only in the local preview.
 
 ## Wreck & Roll (`games/wreck-and-roll/`)
 
@@ -17,9 +19,12 @@ This repository is public. Never commit credentials, player data, server details
 - `data.js`: items, blocks, gear, monsters, upgrades. `models.js`: 3D shapes. `view.js`: drawing. `ui.js`, `atlas.js`, `profile.js`: screens. `music.js`, `audio.js`: all sound is made in code.
 - `world.js`, `campaign.js`, `blueprints.js`: the Campaign world, its rules, and the blueprint items. The raft stays around (4.5, 4.5) and never turns; `S.sea.x/y` is where that spot lies in the world and `S.sea.a` which way the raft points. Always go through `toWorld` and `toLocal`. `worldview.js`, `chart.js`, `seaui.js` show it.
 - `progress.js`, `cosmetics.js`: achievements, rewards, scores. Shared by browser and server; the server decides. A run counts each number only above its highest value so far, so loading an old save never pays twice.
-- `account.js`, `hub.js`, `saves.js`, `loading.js`, `controls.js`: progress, collection and best players, Campaign saves, the screen before a game, keys.
+- `levels.js`: the levels of the Campaign and the routes between them.
+- `account.js`, `hub.js`, `saves.js`, `loading.js`, `controls.js`: progress, collection and best players, Campaign saves and the questions when saving fails, the screen before a game, keys.
+- `tournament.js`: eight rafts, bots for the empty places. It never touches the page.
 - `coop.js`: the browser that made the room runs the game and sends it to the other. `net.js`: connection and accounts. Without the server, both two-player modes switch themselves off and the rest works. The Campaign is for one player.
-- Accounts are switched off in the game (`ACCOUNTS` in `net.js`): later there will be one account for the whole website. Until then everybody plays as a guest and progress stays in the browser.
+- A guest's progress stays in the browser (`localStorage`). For a signed-in player nothing may be kept there. Always ask `account.mine` first.
+- `Free stuff (test)` only exists on localhost.
 - The game picks the music that fits the moment (`MOODS` in `audio.js`).
 - Test two players with two separate browser profiles, not two tabs.
 
@@ -27,7 +32,7 @@ This repository is public. Never commit credentials, player data, server details
 
 1. Work on a branch.
 2. `node tools/site.mjs preview` and test in a browser, at desktop and phone size.
-3. `node tools/site.mjs lint`
+3. `node --test tools/accounts/test/*.test.mjs` and `node tools/site.mjs lint`
 4. Push to `main` only when Ben approves that release. **A push to `main` goes live immediately.**
 5. `node tools/site.mjs check` waits until both domains serve the new commit. A release is finished only when this passes.
 
