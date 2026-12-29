@@ -217,7 +217,7 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
   const rooms = new Map(), sockets = new Set();
   const LETTERS = "ABCDEFGHJKLMNPRSTUVWXYZ";
   function newCode() { for (;;) { const code = [...randomBytes(4)].map((b) => LETTERS[b % LETTERS.length]).join(""); if (!rooms.has(code)) return code; } }
-  const person = (me, c) => { if (!c.account) throw new Problem(401, "Sign in first"); const a = db.accounts[c.account]; return { ...face(a), ...guest(me), account: a.name, name: a.name }; };
+  const person = (me, c) => { if (!c.account) return { ...guest(me), guest: 1 }; const a = db.accounts[c.account]; return { ...face(a), ...guest(me), account: a.name, name: a.name }; };
   const guest = (me) => ({ name: String(me?.name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 16) || "Guest", look: cleanLook(me?.look), flag: cleanFlag(me?.flag) });
   const other = (c) => c.room?.seats[1 - c.seat]?.socket;
   function sit(c, room, seat, me) {
@@ -242,7 +242,7 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
     host(c, m) {
       if (c.room) return; const me = person(m.me, c);
       if (rooms.size >= MAX_ROOMS) return c.tell({ t: "error", text: "The server is full" });
-      const room = { code: newCode(), mode: ["versus", "campaign"].includes(m.mode) ? m.mode : "coop", seats: [null, null], empty: 0 };
+      const room = { code: newCode(), mode: m.mode === "versus" ? "versus" : "coop", seats: [null, null], empty: 0 };
       rooms.set(room.code, room); sit(c, room, 0, me);
     },
     join(c, m) {

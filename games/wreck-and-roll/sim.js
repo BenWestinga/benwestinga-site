@@ -7,7 +7,8 @@ const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const key = (x, y) => `${Math.floor(x)},${Math.floor(y)}`;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-export const CENTER = RULES.size / 2;
+export const CENTER = 4.5, LOW = Math.floor(CENTER - RULES.size / 2); // the middle of the raft, and its first row of planks
+const somewhere = (S) => LOW + roll(S) * RULES.size;
 
 // Seeded random numbers, one row per subject: two players with the same seed get the same luck.
 export function roll(S, row = "misc") {
@@ -40,10 +41,10 @@ export function createGame(seed = Math.floor(Math.random() * 2 ** 31), looks = [
     items: {}, gear: {}, seen: new Set(), floor: new Map(), blocks: new Map(), mobs: [], loot: [], shots: [], events: [],
     players: looks.map((look, i) => createPlayer(i, look)),
   };
-  for (let x = 0; x < RULES.size; x++) for (let y = 0; y < RULES.size; y++) S.floor.set(key(x, y), 1);
+  for (let x = LOW; x < LOW + RULES.size; x++) for (let y = LOW; y < LOW + RULES.size; y++) S.floor.set(key(x, y), 1);
   if (mode === "campaign") { Sea.begin(S); return S; }
   // A little wood washed up on the raft, so there is something to do before the first night.
-  const spots = [[1.3, 1.5], [7.6, 1.2], [1.4, 7.4], [7.5, 7.6], [4.6, 1.1]];
+  const spots = [[2.5, 2.6], [6.4, 2.5], [2.6, 6.4], [6.5, 6.3], [4.6, 2.4]];
   for (const [id, n] of [["wood", 2], ["wood", 2], ["wood", 2], ["wood", 1], ["coconut", 1]]) {
     const [x, y] = spots.splice(Math.floor(roll(S, "loot") * spots.length), 1)[0];
     S.loot.push({ id: S.nextId++, item: id, n, x, y, z: 0, vx: 0, vy: 0, vz: 0, life: 1e9 });
@@ -372,7 +373,7 @@ const SPECIALS = {
   bubbleShield(S, p) { p.shield = Math.max(p.shield, 6); },
   gullWhistle(S, p) { for (let i = 0; i < 10; i++) S.shots.push({ id: S.nextId++, kind: "gull", x: p.x + (roll(S) - .5) * 3, y: p.y + (roll(S) - .5) * 3, vx: 0, vy: 0, life: 6, seek: 7, dmg: (18 + level(S) * 4) * p.stats.gadget, knock: 4, mine: true, turret: true, wait: i * .25, by: p.id }); },
   cookie(S, p) { p.lucky = 30; },
-  pearlHome(S, p) { emit(S, "puff", { x: p.x, y: p.y }); p.x = p.y = CENTER; for (let i = 0; i < 80 && !standable(S, p.x, p.y); i++) { p.x = roll(S) * RULES.size; p.y = roll(S) * RULES.size; } },
+  pearlHome(S, p) { emit(S, "puff", { x: p.x, y: p.y }); p.x = p.y = CENTER; for (let i = 0; i < 80 && !standable(S, p.x, p.y); i++) { p.x = somewhere(S); p.y = somewhere(S); } },
   firework(S, p) { const list = around(S, p.x, p.y, 12); if (!list.length) return fail(S, p, "No monsters nearby"); for (let i = 0; i < 6; i++) S.shots.push({ id: S.nextId++, kind: "rocket", x: p.x, y: p.y, vx: Math.cos(i) * 5, vy: Math.sin(i) * 5, life: 4, seek: 9, dmg: (40 + level(S) * 8) * p.stats.gadget, knock: 6, splash: 1.2, mine: true, turret: true, wait: i * .15, by: p.id }); },
   meteor: (S, p) => lob(S, p, "meteor"), seaMine: (S, p) => lob(S, p, "seaMine"),
   hourglass(S) { for (const m of S.mobs) { m.stun = Math.max(m.stun, MONSTERS[m.type].boss ? 3 : 6); m.ice = m.stun; } S.shots = S.shots.filter((s) => s.mine); },
@@ -579,7 +580,7 @@ function attack(S, p, aim) {
 // Walking is also used by the other player's computer, to show their own steps without waiting.
 export function movePlayer(S, p, input, dt) {
   let { x, y } = input;
-  if (p.steer) { p.walk = 0; return; }
+  if (p.steer) return; // walks to the wheel by itself, see takeWheel
   const len = Math.hypot(x, y), s = p.stats;
   if (len > .1) {
     if (len > 1) { x /= len; y /= len; }
@@ -657,7 +658,7 @@ function updateMob(S, m, dt) {
   if (m.burnFor > 0) { m.burnFor -= dt; hurtMob(S, m, m.burn * dt, m.x, m.y, 0, S.players[m.by]); if (m.dead) return; }
   if (Math.abs(m.vx) + Math.abs(m.vy) > .05) moveMob(S, m, m.vx * dt, m.vy * dt, false);
   const drag = Math.exp(-7 * dt); m.vx *= drag; m.vy *= drag;
-  if (S.day && !m.home) { // sunlight: back into the sea
+  if (S.day && !m.home && !m.chase) { // sunlight: back into the sea
     const dx = m.x - CENTER, dy = m.y - CENTER, d = Math.hypot(dx, dy) || 1;
     m.x += dx / d * 5 * dt; m.y += dy / d * 5 * dt; m.angle = Math.atan2(dx, dy);
     if (d > 13) m.dead = true;
@@ -787,7 +788,7 @@ function startNight(S) {
 }
 function wakeUp(S, p) { // back on the raft
   p.down = false; p.hp = p.stats.max / 2; p.hurt = 1.5; p.x = p.y = CENTER;
-  for (let i = 0; i < 80 && !(standable(S, p.x, p.y) && S.floor.has(key(p.x, p.y))); i++) { p.x = roll(S) * RULES.size; p.y = roll(S) * RULES.size; }
+  for (let i = 0; i < 80 && !(standable(S, p.x, p.y) && S.floor.has(key(p.x, p.y))); i++) { p.x = somewhere(S); p.y = somewhere(S); }
   emit(S, "revive", { x: p.x, y: p.y });
 }
 function startDay(S) {
@@ -857,6 +858,7 @@ export function pack(S) { return JSON.stringify({ ...S, chart: S.chart && Sea.pa
 export function unpack(text) {
   const S = JSON.parse(text);
   if (S.chart) S.chart = Sea.unpackChart(S.chart);
+  if (S.sea) S.sea = { a: 0, v: 0, w: 0, ...S.sea }; // saved before the raft could turn
   S.seen = new Set(S.seen); S.floor = new Map(S.floor.map((k) => [k, 1])); S.blocks = new Map(S.blocks.map((b) => [key(b.x, b.y), b])); S.events = [];
   return S;
 }

@@ -1,7 +1,7 @@
 // Everything that exists in the game: items, blocks, gear, recipes, monsters and upgrades.
 
 export const RULES = {
-  size: 9,            // the raft starts as size x size planks
+  size: 5,            // the raft starts as size x size planks
   start: 15,          // quiet seconds before the first night
   breath: 3,          // seconds you can swim before it starts to hurt, a little more every time
   swimSpeed: .5,

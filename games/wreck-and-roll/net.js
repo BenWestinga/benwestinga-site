@@ -1,7 +1,9 @@
 // The connection with the server: accounts, progress and playing with someone else.
 const API = "/api/wreck/";
+// Accounts will belong to the whole website, not to this game. Until then everybody plays as a guest and this browser remembers everything.
+export const ACCOUNTS = false;
 let token = null;
-try { token = localStorage.getItem("wreck-and-roll.token"); } catch { /* storage blocked */ }
+try { if (ACCOUNTS) token = localStorage.getItem("wreck-and-roll.token"); else localStorage.removeItem("wreck-and-roll.token"); } catch { /* storage blocked */ }
 const keep = (t) => { token = t; try { if (t) localStorage.setItem("wreck-and-roll.token", t); else localStorage.removeItem("wreck-and-roll.token"); } catch { /* storage blocked */ } };
 
 export async function ask(path, body, leaving = false) { // leaving: the page closes, so nobody waits for the answer

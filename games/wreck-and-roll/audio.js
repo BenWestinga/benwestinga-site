@@ -90,15 +90,15 @@ machine: (e) => (({
     if (now - (last[name] || 0) < gap) return;
     last[name] = now; SOUNDS[name](e);
   }
-  // The chosen tune keeps playing: full in the menu and at night, calmer while you build.
+  // The tune keeps playing: full in the menu and at night, calmer while you build.
   function schedule() {
     if (ctx.state !== "running" || !settings.music) { nextAt = ctx.currentTime + .1; return; }
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + .05; // the tab was asleep
-    while (nextAt < ctx.currentTime + .2) nextAt += music.step(playing(), beat++, nextAt, mood !== "day");
+    while (nextAt < ctx.currentTime + .2) nextAt += music.step(playing, beat++, nextAt, mood !== "day");
   }
-  const song = () => SONGS[settings.song] && !SONGS[settings.song].menu ? settings.song : "storm";
-  let sample = false; // you hear the song you are picking, also in the menu
-  const playing = () => mood === "menu" && !sample ? "duck" : song();
+  // Which songs fit which moment. Every time you get another one than the last time.
+  const MOODS = { menu: ["duck"], day: ["horizon", "flag", "clock"], night: ["moon", "kraken"], boss: ["storm", "stand"], duel: ["shark", "neon"] }, before = {};
+  let playing = "duck";
   function restart() { // fade the old tune out and start at the beginning
     beat = 0;
     if (!ctx) return;
@@ -106,5 +106,5 @@ machine: (e) => (({
     tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus);
     nextAt = ctx.currentTime + .12;
   }
-  return { start, apply, play, song, choose(id) { settings.song = id; sample = true; restart(); }, mood(m) { const old = playing(); mood = m; sample = false; if (playing() !== old) restart(); } };
+  return { start, apply, play, get playing() { return playing; }, mood(m) { if (m === mood) return; mood = m; const list = MOODS[m].filter((id) => MOODS[m].length < 2 || id !== before[m]); playing = before[m] = list[Math.floor(Math.random() * list.length)]; restart(); } };
 }

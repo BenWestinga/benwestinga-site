@@ -2,7 +2,7 @@
 import * as T from "../../assets/vendor/three.min.js";
 import { CENTER, key } from "./sim.js";
 import { ZONES, zoneAt, RESOURCES, NIGHTS, edge, nodesOf, ringOf } from "./world.js";
-import { nearPlaces, thingsOf, nodeReady, zoneNow, goalOf } from "./campaign.js";
+import { nearPlaces, thingsOf, nodeReady, zoneNow, goalOf, toWorld, toLocal } from "./campaign.js";
 import { SHIP, NODES, THINGS, SCENERY } from "./models-extra.js";
 import { basics, sculpt, makeBlock, shade } from "./models.js";
 
@@ -50,7 +50,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
   }
   function drop(v) { v.g.removeFromParent(); v.land?.geometry.dispose(); }
   function refresh(v, dt, time, me) {
-    const { p, g } = v, seen = new Set();
+    const { p, g } = v, seen = new Set(), here = toWorld(S, me.x, me.y);
     thingsOf(S, p).forEach((t, i) => {
       if (t.t === "camp") return;
       const id = `${t.id || t.t} ${i} ${t.x}`, name = stateOf(t); seen.add(id); let o = v.things.get(id);
@@ -60,7 +60,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
         g.add(h); v.things.set(id, o = { g: h, name, t });
       }
       if (t.t === "npc") { // looks at you when you are close
-        const dx = me.x + S.sea.x - p.x - t.x, dy = me.y + S.sea.y - p.y - t.y, near = Math.hypot(dx, dy) < 7, goal = near ? Math.atan2(dx, dy) : Math.sin(time * .3 + t.x) * .6; let d = (goal - o.g.rotation.y) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; o.g.rotation.y += d * Math.min(1, dt * 5); o.g.position.y = heightAt(p, p.x + t.x, p.y + t.y) + Math.abs(Math.sin(time * 1.8 + t.x)) * .025;
+        const dx = here.x - p.x - t.x, dy = here.y - p.y - t.y, near = Math.hypot(dx, dy) < 7, goal = near ? Math.atan2(dx, dy) : Math.sin(time * .3 + t.x) * .6; let d = (goal - o.g.rotation.y) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; o.g.rotation.y += d * Math.min(1, dt * 5); o.g.position.y = heightAt(p, p.x + t.x, p.y + t.y) + Math.abs(Math.sin(time * 1.8 + t.x)) * .025;
       }
     });
     for (const [id, o] of v.things) if (!seen.has(id)) { o.g.removeFromParent(); v.things.delete(id); }
@@ -71,11 +71,13 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
   const inner = (p, t) => { const q = p.things.find((o) => o.behind === t.id); return [t.x - q.x, t.y - q.y]; };
 
   /* ---------- The parts on your own raft ---------- */
+  function hull() { // the sides of the raft through its middle: west, east, front and back
+    const go = (dx, dy) => { let i = 0; while (S.floor.has(key(4 + dx * (i + 1), 4 + dy * (i + 1)))) i++; return i; }; return [4 - go(-1, 0), 5 + go(1, 0), 4 - go(0, -1), 5 + go(0, 1)];
+  }
   function buildShip(style) {
     const parts = S.sea.parts, sign = `${Object.keys(parts)} ${S.floor.size} ${style.sail || ""}`; if (sign === shipSign && ship) return; shipSign = sign; ship?.removeFromParent(); ship = new T.Group();
-    const cells = [...S.floor.keys()].map((k) => k.split(",").map(Number)), row = (y) => cells.filter((c) => c[1] === y).map((c) => c[0]), col = (x) => cells.filter((c) => c[0] === x).map((c) => c[1]);
-    const west = (y) => Math.min(...row(y)), east = (y) => Math.max(...row(y)) + 1, north = (x) => Math.min(...col(x)), south = (x) => Math.max(...col(x)) + 1;
-    const spots = { mast: [west(4) - .12, 4.5], motor: [4.5, south(4) + .25], fogLamp: [7.5, north(7) - .12], filter: [west(6) - .3, 6.5], plow: [4.5, north(4) - .1], keel: [4.5, 4.5], radar: [east(6) + .12, 6.5], telescope: [east(4) + .12, 4.5], diving: [1.5, south(1) + .3] };
+    const [west, east, north, south] = hull();
+    const spots = { mast: [west - .12, 4.5], motor: [4.5, south + .25], fogLamp: [east - .5, north - .12], filter: [west - .3, 5.5], plow: [4.5, north - .1], keel: [4.5, 4.5], radar: [east + .12, 5.5], telescope: [east + .12, 4.5], diving: [west + .5, south + .3] };
     for (const id in parts) if (SHIP[id]) { const c = id === "mast" ? style.sailColor || "#f0e4c8" : "", o = sculpt(`ship ${id} ${c}`, () => SHIP[id](c || undefined)); o.position.set(spots[id][0], 0, spots[id][1]); o.name = id; ship.add(o); }
     tools.world.add(ship);
   }
@@ -87,29 +89,33 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
     // Height of whatever is under this spot, or null for open water.
     ground(x, y) {
       if (!S?.sea || S.floor.has(key(x, y))) return S ? 0 : null;
-      for (const { p } of places.values()) { const wx = x + S.sea.x, wy = y + S.sea.y, d = Math.hypot(p.x - wx, p.y - wy); if (d < p.r * 1.3 + 3 && (p.barge ? Math.abs(p.x - wx) < 2.8 && Math.abs(p.y - wy) < 2.2 : d < edge(p, Math.atan2(wy - p.y, wx - p.x)))) return p.reef ? null : heightAt(p, wx, wy); }
+      for (const { p } of places.values()) { const { x: wx, y: wy } = toWorld(S, x, y), d = Math.hypot(p.x - wx, p.y - wy); if (d < p.r * 1.3 + 3 && (p.barge ? Math.abs(p.x - wx) < 2.8 && Math.abs(p.y - wy) < 2.2 : d < edge(p, Math.atan2(wy - p.y, wx - p.x)))) return p.reef ? null : heightAt(p, wx, wy); }
       return null;
     },
     get flashing() { return flash; },
     update(dt, time, me, style = {}) {
       root.visible = sea.visible = !!S?.sea; if (!S?.sea) { shared.isles.value = 0; return; }
       const s = S.sea; flash = Math.max(0, flash - dt * 4); buildShip(style);
-      const near = nearPlaces(S).filter((p) => Math.hypot(p.x - s.x - me.x, p.y - s.y - me.y) < p.r + REACH), ids = new Set(near.map((p) => p.id));
+      const here = toWorld(S, me.x, me.y), near = nearPlaces(S).filter((p) => Math.hypot(p.x - here.x, p.y - here.y) < p.r + REACH), ids = new Set(near.map((p) => p.id));
       for (const [id, v] of places) if (!ids.has(id)) { drop(v); places.delete(id); }
       let made = 0; for (const p of near) { if (!places.has(p.id)) { if (made++) continue; places.set(p.id, makePlace(p)); } } // one new island per frame, so sailing stays smooth
       let n = 0;
       for (const v of places.values()) {
-        const x = v.p.x - s.x, z = v.p.y - s.y; v.g.position.set(x, v.p.barge ? -.02 + Math.sin(time * .9) * .03 : 0, z); refresh(v, dt, time, me);
+        const { x, y: z } = toLocal(S, v.p.x, v.p.y); v.g.position.set(x, v.p.barge ? -.02 + Math.sin(time * .9) * .03 : 0, z); v.g.rotation.y = s.a; refresh(v, dt, time, me);
         if (!v.p.barge && n < 6) { shared.isle.value[n].set(x, z, v.p.r, (v.p.s ?? 0) + (v.p.reef ? 100 : 0)); n++; }
       }
-      shared.isles.value = n; shared.drift.value.set(s.x, s.y);
-      if (ship) { const mast = ship.getObjectByName("mast"), sail = mast && Math.sin(time * 1.3) * .05; if (mast) mast.rotation.y = sail; const radar = ship.getObjectByName("radar"); if (radar) radar.rotation.y = time * 1.6; if (Math.hypot(s.vx, s.vy) > 1 && s.parts.motor && Math.random() < dt * 25) tools.burst(4.5 + (Math.random() - .5), -.3, 10.4, "#e8f8ff", 2, { up: 1.4, speed: 1.6, low: -.45, size: .1 }); }
+      shared.isles.value = n; shared.drift.value.set(s.x, s.y); shared.heading.value = s.a;
+      if (ship) { const mast = ship.getObjectByName("mast"), sail = mast && Math.sin(time * 1.3) * .05; if (mast) mast.rotation.y = sail; const radar = ship.getObjectByName("radar"); if (radar) radar.rotation.y = time * 1.6; }
+      if (s.v > .6) { // foam behind the raft and along the bow
+        const [w, e, n, b] = hull(); if (Math.random() < dt * s.v * (s.parts.motor ? 9 : 6)) tools.burst(mix(w + .4, e - .4, Math.random()), -.32, b + .3, "#e8f8ff", 2, { up: s.parts.motor ? 1.4 : .8, speed: 1.1, low: -.45, size: .11 });
+        if (Math.random() < dt * s.v * 3) tools.burst(Math.random() < .5 ? w - .1 : e + .1, -.3, n + Math.random(), "#e8f8ff", 1, { up: 1, speed: 1, low: -.45, size: .09 });
+      }
       // What drifts around: the ship in need, treasure, a whale, and the lights of Lantern Night.
-      const want = []; const e = s.event; if (e && e.kind !== "raid") want.push([`event ${e.kind}`, e.kind, e.x - s.x, e.y - s.y, e.kind === "whale" ? Math.PI / 2 - (e.a || 0) : .5]);
+      const want = []; const e = s.event; if (e && e.kind !== "raid") { const at = toLocal(S, e.x, e.y); want.push([`event ${e.kind}`, e.kind, at.x, at.y, (e.kind === "whale" ? Math.PI / 2 - (e.a || 0) : .5) + s.a]); }
       if (!S.day && s.night === "lantern") for (let i = 0; i < 16; i++) { const a = i * 2.4, d = 8 + i % 5 * 2.4; want.push([`lantern ${i}`, "lightBall", CENTER + Math.cos(a + time * .02) * d, CENTER + Math.sin(a + time * .02) * d, 0]); }
       floats = floats.filter((f) => want.some((w) => w[0] === f.id) || (f.o.removeFromParent(), false));
       for (const [id, name, x, y, turn] of want) { let f = floats.find((q) => q.id === id); if (!f) { f = { id, o: look(name) }; sea.add(f.o); floats.push(f); } f.o.visible = Math.hypot(x - me.x, y - me.y) < 45; f.o.position.set(x, -.38 + Math.sin(time * 1.4 + x) * .05 + (name === "whale" ? Math.sin(time * .8) * .25 : 0), y); f.o.rotation.set(Math.sin(time * 1.1 + x) * .05, turn, Math.sin(time * .9) * .06); }
-      if (e?.kind === "whale" && Math.random() < dt * 3) tools.burst(e.x - s.x, .9, e.y - s.y, "#e8f8ff", 8, { up: 5, speed: .8, size: .12, low: -.45 });
+      if (e?.kind === "whale" && Math.random() < dt * 3) { const at = toLocal(S, e.x, e.y); tools.burst(at.x, .9, at.y, "#e8f8ff", 8, { up: 5, speed: .8, size: .12, low: -.45 }); }
     },
     // Colours of this part of the sea, mixed into the light of this hour.
     tint(now, dt) {
@@ -137,7 +143,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
       }
       if (flash > 0) { paint.fillStyle = `rgba(235,242,255,${flash * .35})`; paint.fillRect(0, 0, w, h); }
       for (const { p, things } of places.values()) for (const { t } of things.values()) if (t.t === "npc" || t.t === "board") {
-        const x = p.x + t.x - s.x, y = p.y + t.y - s.y, d = Math.hypot(x - me.x, y - me.y); if (d > 13) continue;
+        const { x, y } = toLocal(S, p.x + t.x, p.y + t.y), d = Math.hypot(x - me.x, y - me.y); if (d > 13) continue;
         const [sx, sy] = project(x, y, 1.95), sign = t.t === "board" ? s.bounty && !s.bounty.paid && s.bounty.have >= s.bounty.n ? "?" : "" : questSign(t); if (d < 6) mark(sx, sy, t.name, "#ffffff", 13); if (sign) mark(sx, sy - 20 * scale + Math.sin(performance.now() / 250) * 3, sign, "#ffd23d", 26);
       }
     },

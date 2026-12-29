@@ -1,4 +1,4 @@
-// Ten original tunes, played by small instruments made with code.
+// Original tunes, played by small instruments made with code.
 // Tunes are written as "note:length", with lengths in sixteenths. r = rest. Every song is 8 bars and has 8 chords.
 const NAMES = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 const midi = (s) => NAMES[s[0]] + (s[1] === "#" ? 1 : s[1] === "b" && s.length > 2 ? -1 : 0) + 12 * (Number(s.at(-1)) + 1);

@@ -17,11 +17,10 @@ import { createSeaUi } from "./seaui.js";
 import { ACTIONS, createControls, keyName } from "./controls.js";
 import { createHost, createGuest } from "./coop.js";
 import * as net from "./net.js";
-import { SONGS } from "./music.js";
 
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(`wreck-and-roll.${k}`)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(`wreck-and-roll.${k}`, JSON.stringify(v)); } catch { /* storage blocked */ } } };
-const settings = { sound: true, music: true, song: "storm", ...store.get("settings", {}) };
+const settings = { sound: true, music: true, ...store.get("settings", {}) };
 const audio = createAudio(settings), controls = createControls(store);
 let view;
 try { view = createView($("world"), $("overlay")); } catch (error) {
@@ -30,7 +29,7 @@ try { view = createView($("world"), $("overlay")); } catch (error) {
 }
 // The raft behind the main menu, further along in a game.
 function menuScene() {
-  const S = Sim.createGame(7, [profile?.me.look]), p = S.players[0]; S.loot = [];
+  const S = Sim.createGame(7, [profile?.me.look]), p = S.players[0]; S.loot = []; for (let i = 0; i < 81; i++) S.floor.set(`${i % 9},${Math.floor(i / 9)}`, 1);
   for (const [id, x, y] of [["wallStone", 0, 0], ["wallWood", 1, 0], ["coconutGun", 2, 0], ["wallWood", 3, 0], ["door", 4, 0], ["wallWood", 5, 0], ["wallIron", 6, 0], ["cannon", 7, 1], ["wallCrystal", 8, 0], ["glove", 0, 1], ["eelTank", 1, 2], ["table", 2, 2], ["campfire", 5, 4], ["repairCrab", 6, 3], ["planter", 0, 4], ["planter", 0, 5], ["coop", 8, 3], ["barrel", 8, 4], ["lantern", 8, 7], ["duck", 7, 5], ["spikes", 3, 8]])
     S.blocks.set(`${x},${y}`, { id: S.nextId++, type: id, x, y, lvl: 1, hp: 1, max: 1, cd: 0, crop: id === "planter" ? { id: y === 4 ? "tomato" : "pumpkin", days: 0, total: 3 } : null, by: 0 });
   Object.assign(p, { x: 2.6, y: 6.6, fx: .5, fy: 1 }); p.wear.weapon = "cutlass";
@@ -39,7 +38,7 @@ function menuScene() {
 
 let profile = null, S = menuScene(), mode = "menu"; // menu, load (the screen before a game), play, level (picking an upgrade), pause, lost (connection), over
 let role = "solo", me = 0, line = null, host = null, guest = null, crew = [], rival = null, room = null; // role: solo, host, guest or versus
-let kind = "endless", mine = true, friendsRun = ""; // campaign, endless or versus; mine: this Campaign is saved for you
+let kind = "endless", friendsRun = ""; // campaign, endless or versus
 let pointer = null, pointed = 0, freeze = 0, takeUpgrade = null, picked = "", pausedBy = "", choiceTimer = 0, moving = null, turn = 0;
 const P = () => S.players[me];
 const together = () => role === "host" || role === "guest";
@@ -221,12 +220,12 @@ function intro() {
     ${item("atlas", "red", "Atlas", "M2 4c4-1.500 7-1 9.300.8v15C9 18 6 17.500 2 19zM22 4c-4-1.500-7-1-9.300.8v15C15 18 18 17.500 22 19z")}
     ${item("collection", "gold", "Collection", "M12 2l3 6.300 6.800.9-5 4.700 1.300 6.900L12 17.500 5.900 20.800l1.300-6.900-5-4.700L9 8.300z")}
     ${item("play", "play", "Play", "M7 4l13 8-13 8z")}
-    ${item("ranks", "red", "Best players", "M9 3h6v18H9zM2 10h6v11H2zM16 13h6v8h-6z")}
+    ${net.ACCOUNTS ? item("ranks", "red", "Best players", "M9 3h6v18H9zM2 10h6v11H2zM16 13h6v8h-6z") : ""}
     ${item("you", "blue", "You", "M12 2.500a4.700 4.700 0 1 1 0 9.400 4.700 4.700 0 0 1 0-9.400zM3 21.500c0-5 3.500-8 9-8s9 3 9 8z")}
-    ${item("music", "gold", "Music", "M9 3v13.200A3.600 3.600 0 1 0 11 19.400V8l8-1.800v7.600a3.600 3.600 0 1 0 2 3.200V1z")}</div>`;
+    ${item("sound", "gold", "Sound", "M3 9v6h4l6 5V4L7 9zM16 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13")}</div>`;
   setTimeout(() => $("logo")?.classList.add("done"), 1900);
   $("menu").addEventListener("click", wake);
-  const GO = { play: chooseMode, help, collection: () => hub.collection(closeModal), ranks: () => hub.ranks(closeModal), music: () => sounds(), atlas: () => atlas.show(audio, closeModal), you: () => profile.show(() => { closeModal(); showMenuRaft(); }) };
+  const GO = { play: chooseMode, help, collection: () => hub.collection(closeModal), ranks: () => hub.ranks(closeModal), sound: () => sounds(), atlas: () => atlas.show(audio, closeModal), you: () => profile.show(() => { closeModal(); showMenuRaft(); }) };
   for (const b of $("menu").querySelectorAll("[data-go]")) b.addEventListener("click", () => { audio.play("click"); GO[b.dataset.go](); });
 }
 function wake() {
@@ -237,22 +236,24 @@ function wake() {
 const choice = (picture, title, text, cls, run) => { const b = button("", cls, () => { audio.play("click"); run(); }); b.append(pic(picture), title, el("small", "", text)); if (!run) b.disabled = true; return b; };
 async function chooseMode() {
   await signing; await account.check();
-  if (account.online && !account.signed()) return profile.signIn(() => { showMenuRaft(); chooseMode(); }, closeModal);
   const { best } = account.p, modes = el("div", "modes four",
-    choice("ship:mast", "Campaign", best.campaigns ? "Finished! Sail again?" : best.chapters ? `Your best: ${best.chapters} of 10 chapters` : "Sail a big sea full of islands and secrets", "gold", () => alone("campaign")),
-    choice("cutlass", "Endless", best.endless ? `Your best: ${best.endless} ${best.endless === 1 ? "night" : "nights"}` : "How many nights can you survive?", "", () => alone("endless")),
+    choice("ship:mast", "Campaign", best.campaigns ? "Finished! Sail again?" : best.chapters ? `Your best: ${best.chapters} of 10 chapters` : "Sail a big sea full of islands and secrets", "gold", () => chooseSave()),
+    choice("cutlass", "Endless", best.endless ? `Your best: ${best.endless} ${best.endless === 1 ? "night" : "nights"}` : "How many nights can you survive?", "", endless),
     choice("angryMask", "1 against 1", "Same monsters, same luck. Who lasts longest?", "red", account.online && (() => lobby("versus"))), choice("goldenHook", "Tournaments", "Coming soon", "blue", null));
   ui.modal("Choose a mode", [modes, el("p", "", account.online ? "" : "This site has no game server yet: you can play alone, and this browser remembers what you earn.")], [["Back", "red", closeModal]]);
   document.querySelector("#modal .sheet").classList.add("wide");
 }
-function alone(which) {
-  ui.modal(which === "campaign" ? "Campaign" : "Endless", [el("div", "modes two", choice("plank", "Alone", "Just you and the sea", "", () => which === "campaign" ? chooseSave((data) => startCampaign("solo", data)) : startSolo()), choice("table", "Together", account.online ? "Two players on one raft" : "This needs the game server", "blue", account.online && (() => lobby(which === "campaign" ? "campaign" : "coop"))))], [["Back", "red", chooseMode]]);
+function endless() {
+  ui.modal("Endless", [el("div", "modes two", choice("plank", "Alone", "Just you and the sea", "", () => startSolo()), choice("table", "Together", account.online ? "Two players on one raft" : "This needs the game server", "blue", account.online && (() => lobby("coop"))))], [["Back", "red", chooseMode]]);
 }
-// Go on with a saved Campaign, or start over. Starting over never touches what your account has earned.
-async function chooseSave(then, back = () => alone("campaign")) {
-  const [auto, checkpoint] = await Promise.all([saves.get("auto"), saves.get("checkpoint")]); if (!auto && !checkpoint) return then(null);
-  const fresh = () => ui.modal("Start over?", [el("p", "", "Your raft, your things and your map of this Campaign will be gone. This cannot be undone."), el("p", "", "Achievements, blueprints, looks and your best scores stay.")], [["Yes, start over", "red", () => { saves.wipe(); then(null); }], ["No, go back", "", () => chooseSave(then, back)]]);
-  ui.modal("Your Campaign", [el("div", "modes", choice("ship:mast", "Go on", (auto || checkpoint).info, "", () => then(auto || checkpoint)), choice("lantern", "Last beacon", checkpoint ? checkpoint.info : "You have not lit one yet", "gold", checkpoint && (() => then(checkpoint))), choice("plank", "New Campaign", "Start over from the beginning", "blue", fresh))], [["Back", "red", back]]);
+// Go on with a saved Campaign, or start over. The Campaign is for one player.
+async function chooseSave() {
+  const [auto, checkpoint] = await Promise.all([saves.get("auto"), saves.get("checkpoint")]); if (!auto && !checkpoint) return startCampaign(null);
+  ui.modal("Your Campaign", [el("div", "modes two", choice("ship:mast", "Go on", (auto || checkpoint).info, "", () => startCampaign(auto || checkpoint)), choice("lantern", "Last beacon", checkpoint ? checkpoint.info : "You have not lit one yet", "gold", checkpoint && (() => startCampaign(checkpoint)))), el("div", "row", button("Reset the whole Campaign", "red", () => { audio.play("click"); resetCampaign(); }))], [["Back", "blue", chooseMode]]);
+}
+// Two questions, because there is no way back.
+function resetCampaign() {
+  ui.modal("Reset the Campaign?", [el("p", "", "Your raft, your things, your map, your quests and your last beacon will be gone."), el("p", "", "Achievements, blueprints and looks stay.")], [["Yes, reset it", "red", () => ui.modal("Are you really sure?", [el("p", "", "This cannot be undone.")], [["Delete my Campaign", "red", () => { saves.wipe(); audio.play("thud"); ui.modal("All clean", [el("p", "", "Your Campaign is gone. A new sea is waiting.")], [["Start a new Campaign", "", () => startCampaign(null)], ["Later", "blue", chooseMode]]); }], ["No, keep it", "", chooseSave]])], ["No, keep it", "", chooseSave]]);
 }
 // What the keys do in this kind of game. Also shown before you start.
 function helpLines(which = kind, fingers = touch()) {
@@ -269,13 +270,9 @@ function keyPage(back, note = "") {
   listen = null; ui.labels(); const rows = el("div", "keylist", ...Object.entries(ACTIONS).map(([id, [name]]) => { const b = button(controls.key(id), "tiny blue", () => { audio.play("click"); b.textContent = "Press a key…"; b.className = "tiny gold"; listen = (code) => { listen = null; keyPage(back, code === "Escape" ? "" : controls.set(id, code)); }; }); return el("div", "", el("b", "", name), b); }));
   ui.modal("Change keys", [rows, el("p", "error", note), el("p", "hint", "Space also uses what you hold, and the arrow keys also walk.")], [["Normal keys", "red", () => { controls.reset(); keyPage(back); }], ["Done", "", () => { listen = null; back(); }]]);
 }
-function sounds(back = closeModal) {
-  const label = (k) => `${k === "sound" ? "Sounds" : "Music"}: ${settings[k] ? "on" : "off"}`, flip = (k) => () => { settings[k] = !settings[k]; store.set("settings", settings); audio.apply(); sounds(back); };
-  const songs = el("div", "songs", ...Object.entries(SONGS).filter(([, s]) => !s.menu).map(([id, s]) => {
-    const b = button("", audio.song() === id ? "gold" : "blue", () => { settings.music = true; audio.start(); audio.choose(id); audio.apply(); store.set("settings", settings); sounds(back); });
-    b.append(el("b", "", s.name), el("small", "", s.mood)); return b;
-  }));
-  ui.modal("Pick your music", [songs], [[label("sound"), settings.sound ? "" : "red", flip("sound")], [label("music"), settings.music ? "" : "red", flip("music")], ["Back", "blue", back]]);
+function sounds(back = closeModal) { // the game picks the music that fits the moment
+  const label = (k) => `${k === "sound" ? "Sounds" : "Music"}: ${settings[k] ? "on" : "off"}`, flip = (k) => () => { settings[k] = !settings[k]; store.set("settings", settings); audio.start(); audio.apply(); sounds(back); };
+  ui.modal("Sound", [], [[label("sound"), settings.sound ? "" : "red", flip("sound")], [label("music"), settings.music ? "" : "red", flip("music")], ["Back", "blue", back]]);
 }
 
 /* ---------- Playing with someone else ---------- */
@@ -285,14 +282,14 @@ function lobby(which) {
   const code = el("input", "code"), text = el("p", "error"); code.maxLength = 4; code.placeholder = "CODE"; code.autocapitalize = "characters"; code.spellcheck = false; code.setAttribute("aria-label", "Code of your friend's game");
   const join = () => { if (code.value.trim().length === 4) call({ t: "join", code: code.value.trim(), me: profile.card() }, text); else text.textContent = "The code has 4 letters"; };
   code.addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
-  ui.modal(which === "versus" ? "1 against 1" : which === "campaign" ? "Campaign together" : "Endless together", [el("div", "lobby", el("div", "", el("p", "", "Start a game and give the code to your friend."), button("Make a game", "", () => { audio.play("click"); call({ t: "host", mode: which, me: profile.card() }, text); })), el("div", "", el("p", "", "Did your friend make a game?"), code, button("Join", "blue", () => { audio.play("click"); join(); }))), text], [["Back", "red", () => { hangUp(); chooseMode(); }]]);
+  ui.modal(which === "versus" ? "1 against 1" : "Endless together", [el("div", "lobby", el("div", "", el("p", "", "Start a game and give the code to your friend."), button("Make a game", "", () => { audio.play("click"); call({ t: "host", mode: which, me: profile.card() }, text); })), el("div", "", el("p", "", "Did your friend make a game?"), code, button("Join", "blue", () => { audio.play("click"); join(); }))), text], [["Back", "red", () => { hangUp(); chooseMode(); }]]);
 }
 function waitingRoom() {
   const seat = (c, empty) => { const d = el("div", "seat"); if (c) d.append(hub.portrait(c), hub.nameOfPlayer(c), ...(c.lvl ? [button("Profile", "tiny blue", () => { audio.play("click"); hub.player(c.name, waitingRoom); })] : [])); else d.append(el("div", "nobody", "?"), el("b", "", empty)); return d; };
   const self = { ...profile.card(), lvl: account.level().lvl }, pair = room.seat ? [room.peer, self] : [self, room.peer], full = !!room.peer;
   const body = [el("p", "", full ? "Ready to go!" : "Tell your friend this code:"), ...(full ? [] : [el("div", "bigcode", room.code)]), el("div", "seats", seat(pair[0], ""), seat(pair[1], "Waiting…"))];
   if (full && room.seat) body.push(el("p", "", `${room.peer.name} starts the game.`));
-  ui.modal({ coop: "Endless together", campaign: "Campaign together", versus: "1 against 1" }[room.mode], body, [...(full && !room.seat ? [["Start", "", startRoom]] : []), ["Stop", "red", () => { hangUp(); chooseMode(); }]]);
+  ui.modal({ coop: "Endless together", versus: "1 against 1" }[room.mode], body, [...(full && !room.seat ? [["Start", "", startRoom]] : []), ["Stop", "red", () => { hangUp(); chooseMode(); }]]);
 }
 function call(first, text) {
   hangUp(); text.textContent = "One moment…";
@@ -311,7 +308,7 @@ function call(first, text) {
   }).map(([k, run]) => [k, (...a) => { if (line === own) run(...a); }])));
   line.start(first);
 }
-function startRoom() { if (room.mode === "versus") startVersus(anySeed(), true); else if (room.mode === "campaign") chooseSave((data) => startCampaign("host", data), waitingRoom); else startHost(); }
+function startRoom() { if (room.mode === "versus") startVersus(anySeed(), true); else startHost(); }
 function message(m) {
   if (m.k === "vs") return startVersus(m.seed, false, m.quick);
   if (m.k === "v" && role === "versus" && m.seed === S.seed) { rival = m; return judge(); }
@@ -339,7 +336,6 @@ function lost(text) { // waiting for a connection; in a match the clock keeps ru
 function found() { closeModal(); mode = pausedBy ? "pause" : "play"; picked = ""; if (pausedBy) showPause(pausedBy); if (role === "host") host.start(S, crew, { kind }); }
 function goAlone() {
   if (role === "guest") guest.takeOver(); else if (role === "host") Sim.setAway(S, 1, true);
-  if (role === "guest" && kind === "campaign") { mine = false; ui.notice("This is your friend's Campaign, so it is not saved for you"); }
   hangUp(); role = "solo"; pausedBy = ""; picked = ""; closeModal(); mode = "play"; if (!S.over) ui.banner("On your own", "Good luck");
 }
 function friendLeft() {
@@ -354,7 +350,7 @@ function friendLeft() {
 const anySeed = () => Math.floor(Math.random() * 2 ** 31), set = { mine: false, theirs: false }, paint = () => new Promise((done) => { const t = setTimeout(done, 400); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); })); });
 // First the screen that explains the game while everything loads. quick: you just played this, so start at once.
 function prepare(state, newRole, seat, which, quick) {
-  S = state; role = newRole; me = seat; kind = which; letGo(); ui.close(); closeModal(); audio.start(); set.mine = false; if (quick) set.theirs = true; mode = "load"; moving = null; mine = role !== "guest";
+  S = state; role = newRole; me = seat; kind = which; letGo(); ui.close(); closeModal(); audio.start(); set.mine = false; if (quick) set.theirs = true; mode = "load"; moving = null;
   view.setGame(S, me, crew); view.setMenu(true); document.body.classList.remove("in-menu", "night", "soon", "low-health"); document.body.classList.add("preparing");
   const count = async () => { await account.begin(S, friendsRun); if (role === "guest" && line) { if (account.run) line.send({ k: "run", id: account.run }); line.send({ k: "crew", bps: Object.keys(account.p.bps) }); } };
   if (quick) { if (S.mode !== "versus") count(); return begin(); }
@@ -370,22 +366,21 @@ function begin() {
   loading.close(); set.theirs = false; view.setMenu(false); document.body.classList.remove("preparing", "in-menu"); document.body.classList.toggle("duel", role === "versus");
   picked = ""; pausedBy = ""; choiceTimer = 0; finished = false; rest = 0; freeze = 0; last = performance.now(); bestBefore = account.p.best.endless; mode = "play"; audio.mood(S.day ? "day" : "night"); ui.labels();
   if (role === "versus" && !room?.seat) line?.control({ t: "match", seed: S.seed });
-  if (S.sea) { ui.banner(ZONES[S.sea.zone].name, S.night ? `Day ${S.night + 1}` : "Walk to the steering wheel"); if (role !== "guest" && !S.night && S.sea.beacon === "start") saves.save(S, "checkpoint"); } else ui.banner("Get ready", `The first night starts in ${RULES.start} seconds`);
+  if (S.sea) { ui.banner(ZONES[S.sea.zone].name, S.night ? `Day ${S.night + 1}` : "Walk to the steering wheel"); if (!S.night && S.sea.beacon === "start") saves.save(S, "checkpoint"); } else ui.banner("Get ready", `The first night starts in ${RULES.start} seconds`);
 }
 const newGame = (which, seed, people) => { const G = Sim.createGame(seed, people.map((c) => c.look), { mode: which, bps: Object.keys(account.p.bps) }); G.players.forEach((p, i) => { p.name = people[i].name; }); return G; };
 function startSolo(quick) { hangUp(); crew = [profile.card()]; const G = newGame("endless", anySeed(), crew); wipe(() => prepare(G, "solo", 0, "endless", quick === true)); }
-function startHost(quick) { crew = [profile.card(), room.peer]; hostGame(newGame("endless", anySeed(), crew), "endless", quick === true); }
-function hostGame(G, which, quick) { set.theirs = false; host ||= createHost(line); role = "host"; S = G; mode = "load"; host.start(G, crew, { kind: which, quick, run: G.runs?.[account.me()] || "" }); wipe(() => prepare(G, "host", 0, which, quick)); }
-async function startCampaign(newRole, data, quick) {
-  crew = newRole === "host" ? [profile.card(), room.peer] : [profile.card()]; let G;
-  if (data) { G = Sim.unpack(data.state); Sim.seatPlayers(G, crew.map((c) => c.look)); G.players.forEach((p, i) => { if (crew[i]) p.name = crew[i].name; }); for (const id of Object.keys(account.p.bps)) if (!G.bps.includes(id)) G.bps.push(id); } else G = newGame("campaign", anySeed(), crew);
-  if (newRole === "host") { if (data) await account.begin(G); hostGame(G, "campaign", quick); } else { hangUp(); wipe(() => prepare(G, "solo", 0, "campaign", quick)); }
+function startHost(quick) { crew = [profile.card(), room.peer]; const G = newGame("endless", anySeed(), crew); quick = quick === true; set.theirs = false; host ||= createHost(line); role = "host"; S = G; mode = "load"; host.start(G, crew, { kind: "endless", quick }); wipe(() => prepare(G, "host", 0, "endless", quick)); }
+function startCampaign(data, quick) {
+  hangUp(); crew = [profile.card()]; let G;
+  if (data) { G = Sim.unpack(data.state); Sim.seatPlayers(G, [crew[0].look]); G.players[0].name = crew[0].name; for (const id of Object.keys(account.p.bps)) if (!G.bps.includes(id)) G.bps.push(id); } else G = newGame("campaign", anySeed(), crew);
+  wipe(() => prepare(G, "solo", 0, "campaign", quick === true));
 }
 function startVersus(seed, tell, quick) { if (tell) line.send({ k: "vs", seed, quick }); rival = null; const G = newGame("versus", seed, [profile.card()]); set.theirs = false; role = "versus"; mode = "load"; wipe(() => { crew = [profile.card()]; prepare(G, "versus", 0, "versus", quick); }); }
 // Once more: Endless from the start, the Campaign from the last beacon.
-async function again() { if (kind === "campaign") startCampaign(role, await saves.back(), true); else if (role === "host") startHost(true); else startSolo(true); }
-// Keeps where you are in the Campaign. Not while you are losing, and never in the Campaign of somebody else.
-function keep(leaving) { if (S.sea && mine && role !== "guest" && !S.over && !["menu", "load"].includes(mode)) saves.save(S, "auto", leaving); }
+async function again() { if (kind === "campaign") startCampaign(await saves.back(), true); else if (role === "host") startHost(true); else startSolo(true); }
+// Keeps where you are in the Campaign. Not while you are losing.
+function keep(leaving) { if (S.sea && !S.over && !["menu", "load"].includes(mode)) saves.save(S, "auto", leaving); }
 function toMenu() { keep(); if (!["menu", "load"].includes(mode)) account.send(S); loading.close(); hangUp(); host = guest = null; friendsRun = ""; set.theirs = false; mode = "load"; wipe(() => { closeModal(); ui.close(); role = "solo"; showMenuRaft(); view.setMenu(true); mode = "menu"; document.body.classList.add("in-menu"); document.body.classList.remove("preparing", "night", "soon", "low-health", "duel"); audio.mood("menu"); }); }
 addEventListener("pagehide", () => { if (["menu", "load"].includes(mode)) return; keep(true); account.send(S, true); });
 function pause() {
@@ -396,7 +391,7 @@ function pause() {
 function showPause(by) {
   if (mode === "over" || mode === "lost") return;
   mode = "pause"; pausedBy = by || "you"; letGo();
-  ui.modal(by ? `${by} paused the game` : role === "versus" ? "Menu" : "Paused", [...(role === "versus" ? [el("p", "", "The match goes on while you are here! If you stop, your friend wins.")] : []), ...(S.sea && mine && role !== "guest" ? [el("p", "", `Your Campaign is saved when you stop. If you sink, you go back to the last beacon: ${S.sea.beacon === "start" ? "the beginning" : beaconName()}.`)] : []), ...(S.cheat ? [el("p", "", "You used free stuff, so this game does not count.")] : []), el("div", "menu-row", ...[["Continue", "", resume], ["How to play", "blue", () => explain(kind, () => showPause(by))], ["Collection", "gold", () => hub.collection(() => showPause(by))], ["Atlas", "blue", () => atlas.show(audio, () => showPause(by))], ["Music", "gold", () => sounds(() => showPause(by))], [S.sea ? "Save and stop" : "Stop", "red", toMenu]].map(([t, c, run]) => button(t, c, () => { audio.play("click"); run(); })))], []);
+  ui.modal(by ? `${by} paused the game` : role === "versus" ? "Menu" : "Paused", [...(role === "versus" ? [el("p", "", "The match goes on while you are here! If you stop, your friend wins.")] : []), ...(S.sea ? [el("p", "", `Your Campaign is saved when you stop. If you sink, you go back to the last beacon: ${S.sea.beacon === "start" ? "the beginning" : beaconName()}.`)] : []), ...(S.cheat ? [el("p", "", "You used free stuff, so this game does not count.")] : []), el("div", "menu-row", ...[["Continue", "", resume], ["How to play", "blue", () => explain(kind, () => showPause(by))], ["Collection", "gold", () => hub.collection(() => showPause(by))], ["Atlas", "blue", () => atlas.show(audio, () => showPause(by))], ["Sound", "gold", () => sounds(() => showPause(by))], [S.sea ? "Save and stop" : "Stop", "red", toMenu]].map(([t, c, run]) => button(t, c, () => { audio.play("click"); run(); })))], []);
 }
 const beaconName = () => Object.values(PLACES).find((p) => p.things.some((t) => t.id === `beacon.${S.sea.beacon}`))?.name || "the beginning";
 function endPause() { if (mode !== "pause") return; closeModal(); mode = "play"; pausedBy = ""; picked = ""; }
@@ -408,10 +403,10 @@ function gameOver() {
   if (mode === "over") return;
   mode = "over"; ui.close(); letGo(); pausedBy = ""; moving = null;
   if (role === "versus") { status(1); if (!finished) ui.modal("You sank", [el("p", "", `You survived ${nightsOf(survived())}. ${room?.peer?.name || "Your friend"} is still going…`)], [["Stop", "red", toMenu]]); return judge(); }
-  const nights = survived(), game = S, campaign = !!S.sea, first = role !== "guest"; account.send(S); if (campaign && mine && first) saves.back();
+  const nights = survived(), game = S, campaign = !!S.sea, first = role !== "guest"; account.send(S); if (campaign) saves.back();
   setTimeout(() => {
     if (mode !== "over" || S !== game) return;
-    const record = !campaign && !S.cheat && nights > bestBefore, go = !first ? () => line?.send({ k: "again" }) : campaign && !mine ? toMenu : again;
+    const record = !campaign && !S.cheat && nights > bestBefore, go = !first ? () => line?.send({ k: "again" }) : again;
     ui.modal(record ? "New record!" : "You sank", campaign ? [el("p", "", `The sea takes you back to the last beacon: ${S.sea.beacon === "start" ? "the beginning" : beaconName()}. What happened after that is undone.`), el("p", "", "Everything your account has earned stays yours.")]
       : [el("p", "", `You survived ${nightsOf(nights)}, beat ${S.kills} monsters and reached level ${S.lvl}.`), el("p", "", S.cheat ? "Games with free stuff do not count for your record." : `Your best: ${Math.max(nights, bestBefore)}`)], [[campaign ? "Back to the beacon" : "Again", "", () => { if (role === "solo") closeModal(); go(); }], ["Menu", "blue", toMenu]]);
   }, 1100);
@@ -434,17 +429,17 @@ function finish(title, text) {
 
 /* ---------- Loop ---------- */
 const special = {
-  night(e) { audio.mood("night"); ui.banner(`Night ${S.night}`, e.boss ? `${e.boss} is coming` : S.night === 1 ? "Hit the monsters!" : ""); if (BLOCKS[Sim.held(P())]) stopBuilding(); },
+  night(e) { audio.mood(e.boss ? "boss" : role === "versus" ? "duel" : "night"); ui.banner(`Night ${S.night}`, e.boss ? `${e.boss} is coming` : S.night === 1 ? "Hit the monsters!" : ""); if (BLOCKS[Sim.held(P())]) stopBuilding(); },
   day() { audio.mood("day"); if (S.sea) ui.banner(`Day ${S.night + 1}`, S.sea.sky === "rain" ? "Rain" : S.sea.sky === "wind" ? "Strong wind" : ""); else ui.banner("Sunrise", S.night === 1 ? "Now make things and build" : "Time to build"); keep(); countSoon(); },
-  zone(e) { ui.banner(ZONES[e.zone].name, `Danger ${"★".repeat(Math.ceil(ZONES[e.zone].level / 3))}`); }, found(e) { ui.card("ship:telescope", "New on your map", e.name, "#7fd0ff"); }, news(e) { ui.card("thing:note", e.small || "", e.text); },
+  boarders() { ui.notice("Something climbs on board!"); }, zone(e) { ui.banner(ZONES[e.zone].name, `Danger ${"★".repeat(Math.ceil(ZONES[e.zone].level / 3))}`); }, found(e) { ui.card("ship:telescope", "New on your map", e.name, "#7fd0ff"); }, news(e) { ui.card("thing:note", e.small || "", e.text); },
   read(e) { if (e.who === me) sea.read(e); }, talk(e) { if (e.who === me) sea.talk(e.id); }, secret() { ui.card("thing:chest", "You found", "A secret", "#2fd6b0", "award"); },
-  checkpoint(e) { ui.banner("Checkpoint", e.name); if (mine && role !== "guest") { saves.save(S, "checkpoint"); keep(); } countSoon(); },
-  boss(e) { audio.mood("night"); ui.banner(e.name, "The clock stops until this is over"); }, calm(e) { audio.mood(S.day ? "day" : "night"); ui.notice(`${e.name} goes back to sleep`); },
+  checkpoint(e) { ui.banner("Checkpoint", e.name); saves.save(S, "checkpoint"); keep(); countSoon(); },
+  boss(e) { audio.mood("boss"); ui.banner(e.name, "The clock stops until this is over"); }, calm(e) { audio.mood(S.day ? "day" : "night"); ui.notice(`${e.name} goes back to sleep`); },
   quest(e) { ui.card("thing:note", "Finished", e.name, "#ffc72e"); countSoon(); }, accept(e) { ui.card("thing:note", "New job", e.name); }, part(e) { ui.card(`ship:${e.id}`, "On your raft", e.name, "#8dff9a"); countSoon(); },
   blueprint(e) { const b = RARITY[BLUEPRINTS[e.id].rarity]; ui.card(e.id, `${b[0]} blueprint`, ITEMS[e.id].name, b[1], "award"); countSoon(); },
   finished() { keep(); account.send(S); setTimeout(() => ui.page("The end of the sea", "thing:beaconOn", () => [el("p", "said", "The dark is gone. All beacons burn, and for the first time ships dare to sail here at night."), el("p", "", `You finished the Campaign in ${S.night + 1} days, with ${Object.keys(S.sea.found).length} places on your map. Thank you for sailing!`), el("p", "", "The sea is still yours. There are places nobody has told you about."), button("Sail on", "gold", ui.close)], () => ""), 1800); },
   pickup(e) { if (e.who === me) ui.feed(e.item, e.n); }, no(e) { if (e.who === me) ui.notice(e.text); },
-  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; ui.banner("Boss defeated!"); if (S.sea) audio.mood(S.day ? "day" : "night"); } },
+  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; ui.banner("Boss defeated!"); audio.mood(S.day ? "day" : role === "versus" ? "duel" : "night"); } },
   hurt(e) { if (e.who !== me) return; $("danger").classList.add("hit"); setTimeout(() => $("danger").classList.remove("hit"), 90); },
   down(e) { if (e.who === me) { ui.close(); ui.banner("Knocked out", "You return in the morning"); } else ui.banner(`${S.players[e.who].name} is down`, "Hold on until the morning"); },
   ready(e) { if (together() && e.who !== me && e.on) ui.notice(`${S.players[e.who].name} is ready for the night`); },

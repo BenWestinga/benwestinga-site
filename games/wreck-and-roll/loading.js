@@ -1,7 +1,7 @@
 // The screen before a game: what you are going to do, which keys you need, and what is being loaded.
 const MODES = {
   campaign: ["Campaign", "ship:mast", "You wake up on a few planks in a big sea. Sail to islands, help people, and find out what lies in the dark deep.", [
-    ["ship:mast", "Sail by day", "Stand at the steering wheel. The raft goes where you point."], ["thing:beacon", "Light beacons", "Only there your game is saved as a checkpoint. If you sink, you go back to the last one."],
+    ["ship:mast", "Sail by day", "Take the wheel. Up is faster, down is slower, left and right turn the raft."], ["thing:beacon", "Light beacons", "Only there your game is saved as a checkpoint. If you sink, you go back to the last one."],
     ["ship:telescope", "Make your own map", "The map is dark until you have been there."], ["mob:raider:normal", "Nights are dangerous", "Every sea has its own monsters. Further away means harder."]]],
   endless: ["Endless", "cutlass", "One raft, and every night more monsters. How long can you stay above water?", [
     ["campfire", "By day", "Make things and build. The days get longer."], ["mob:crab:normal", "By night", "Monsters come from the water. Pick up what they drop."],
@@ -12,7 +12,7 @@ const MODES = {
 const TIPS = {
   start: ["Walk over things to pick them up.", "You can swim for 3 seconds. After that it hurts more and more.", "A Crafting Table lets you make a lot more.", "Walls keep monsters busy while you hit them.", "Out of danger for 15 seconds? Then you slowly recover to 20 health.", "Food goes in your hotbar. Pick it and use it to eat."],
   known: ["Every block can go to level 3. That is stronger than two blocks next to each other.", "Standing next to light you hit harder.", "A well-timed swing knocks arrows out of the air.", "Something in your way? Move it. It keeps its level.", "Fight at a door: monsters come one by one.", "A boss is slow to turn. Keep walking around it."],
-  campaign: ["A quiet day is a good day to fish.", "People remember who helped them. Some of them pay well.", "Rain makes your plants grow faster. Wind makes you sail faster.", "Not everything is on the map.", "Old writing is never there for nothing.", "Every sixth night is special. Look at the sea the day after.", "Nobody attacks you by day, unless you come too close."],
+  campaign: ["A quiet day is a good day to fish.", "People remember who helped them. Some of them pay well.", "Rain makes your plants grow faster. Wind makes you sail faster.", "Not everything is on the map.", "Old writing is never there for nothing.", "Every sixth night is special. Look at the sea the day after.", "By day most monsters leave you alone, unless you come too close. But keep an eye on the water.", "A raft cannot sail backwards. Slow down in time.", "Turning goes faster when you have some speed."],
 };
 export function createLoading(ui, controls) {
   const { el, pic, button } = ui, box = document.getElementById("before");

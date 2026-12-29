@@ -1,11 +1,15 @@
 // The rules of the Campaign: sailing, islands, people, quests, secrets, bosses and special nights.
-// The raft always stays around (4.5, 4.5). S.sea.x and y say where that spot lies in the world, so sailing moves the world.
+// The raft always stays around (4.5, 4.5) and never turns: the world moves and turns around it.
+// S.sea.x and y say where that spot lies in the world, S.sea.a which way the front of the raft points (0 is north, clockwise).
 import { ITEMS, MONSTERS } from "./data.js";
 import { WORLD, START, CELL, ZONES, zoneAt, PARTS, RESOURCES, PLACES, KEYS, RELICS, FACES, QUESTS, MAIN, TRADES, BOUNTIES, NIGHTS, EVENTS, onLand, nodesOf, ringOf } from "./world.js";
 import { CENTER, key, roll, pick, weighted, emit, fail, have, canPay, pay, give, alive, heal, count, drop, spawnMonster, near as nearBlock, unlock } from "./sim.js";
 
 export const DAY = 180, MAPSIZE = WORLD / CELL;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// From a spot next to the raft to the same spot in the world, and back.
+export function toWorld(S, x, y) { const s = S.sea, c = Math.cos(s.a), n = Math.sin(s.a), u = x - CENTER, v = y - CENTER; return { x: s.x + CENTER + u * c - v * n, y: s.y + CENTER + u * n + v * c }; }
+export function toLocal(S, x, y) { const s = S.sea, c = Math.cos(s.a), n = Math.sin(s.a), u = x - s.x - CENTER, v = y - s.y - CENTER; return { x: CENTER + u * c + v * n, y: CENTER - u * n + v * c }; }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const HINTS = [
   "Fish first. Always fish first.", "Have you squeezed the duck? It is far to the south-east. Nobody squeezes the duck.", "A bell, a compass, a mask, a crown. Four empty places on one small rock, north-west in the dark.",
@@ -16,12 +20,12 @@ const HINTS = [
 export function begin(S) {
   S.chart = new Uint8Array(MAPSIZE * MAPSIZE);
   S.sea = {
-    x: START.x - CENTER, y: START.y - CENTER, vx: 0, vy: 0, turn: Math.PI, zone: "tropic", threat: 1, parts: {}, flags: {}, done: {}, quests: { m1: 1 }, counts: {}, kills: {}, nodes: {}, camps: {}, found: {}, marks: [], faces: [],
+    x: START.x - CENTER, y: START.y - CENTER, a: 0, v: 0, w: 0, vx: 0, vy: 0, zone: "tropic", threat: 1, parts: {}, flags: {}, done: {}, quests: { m1: 1 }, counts: {}, kills: {}, nodes: {}, camps: {}, found: {}, marks: [], faces: [],
     night: "calm", sky: "clear", lantern: -1, event: null, merchant: { x: 330, y: 470, tx: 330, ty: 470 }, stranger: null, hint: 0, bounty: null, sold: {}, fight: null, beacon: "start", drift: 0, tick: 0, bolt: 2,
   };
   S.left = S.long = DAY;
-  S.blocks.set(key(4, 1), { id: S.nextId++, type: "helm", x: 4, y: 1, lvl: 1, hp: 200, max: 200, cd: 0, crop: null, by: 0, rot: 0 });
-  for (const [id, n, x, y] of [["wood", 2, 1.3, 1.8], ["wood", 2, 7.6, 2.2], ["wood", 2, 1.6, 7.3], ["coconut", 1, 7.4, 7.5], ["wood", 1, -5, -7], ["wood", 1, 12, -9], ["wood", 2, 3, -13]]) float(S, id, n, x, y);
+  S.blocks.set(key(4, 2), { id: S.nextId++, type: "helm", x: 4, y: 2, lvl: 1, hp: 200, max: 200, cd: 0, crop: null, by: 0, rot: 0 });
+  for (const [id, n, x, y] of [["wood", 2, 5.8, 5.6], ["wood", 1, 1.1, 6.9], ["coconut", 1, 8.3, 3.1], ["wood", 1, -1.5, .4], ["wood", 1, 9.6, 8.8], ["wood", 1, 6.7, -3.2], ["wood", 1, -4, -7], ["wood", 1, 11, -9], ["wood", 2, 3, -14]]) float(S, id, n, x, y);
   look(S);
 }
 const float = (S, item, n, x, y) => S.loot.push({ id: S.nextId++, item, n, x, y, z: 0, vx: 0, vy: 0, vz: 0, life: 1e9 });
@@ -66,14 +70,14 @@ function solidAt(S, p, x, y, r = 0) { // x and y in world coordinates
 // Can a player be here? On the raft, on land, or in the water not too far from one of them.
 export function canStand(S, x, y) {
   if (S.floor.has(key(x, y))) return true;
-  const wx = x + S.sea.x, wy = y + S.sea.y; let ok = Math.hypot(x - CENTER, y - CENTER) < 16;
+  const { x: wx, y: wy } = toWorld(S, x, y); let ok = Math.hypot(x - CENTER, y - CENTER) < 16;
   for (const p of nearPlaces(S)) {
     const d = Math.hypot(p.x - wx, p.y - wy); if (d > p.r * 1.25 + 5) continue;
     ok = true; if (d < p.r * 1.25 + 1 && solidAt(S, p, wx, wy, .26)) return false;
   }
   return ok;
 }
-const landAt = (S, x, y, reefs) => nearPlaces(S).find((p) => (reefs || !p.reef) && onLand(p, x + S.sea.x, y + S.sea.y));
+const landAt = (S, x, y, reefs) => { const w = toWorld(S, x, y); return nearPlaces(S).find((p) => (reefs || !p.reef) && onLand(p, w.x, w.y)); };
 export const dry = (S, x, y) => !!landAt(S, x, y, false);
 export const landUnder = (S, x, y) => !!landAt(S, x, y, true);
 export const ashore = (S, p) => !S.floor.has(key(p.x, p.y)) && dry(S, p.x, p.y);
@@ -86,56 +90,82 @@ export function steer(S, p) {
   if (!S.day) return fail(S, p, "You cannot sail at night");
   if (S.sea.fight) return fail(S, p, "Not during a fight");
   if (S.players.some((q) => q.steer && !q.away)) return fail(S, p, "Someone else is steering");
-  p.steer = true; p.fish = 0; emit(S, "steer", { who: p.id });
+  p.steer = true; p.fish = 0; p.swing = 0; emit(S, "steer", { who: p.id });
+}
+// At the wheel you walk to your place behind it by yourself. True once you stand there.
+export function takeWheel(S, p, dt) {
+  const b = nearHelm(S, p); if (!b) { p.steer = false; return false; }
+  const x = b.x + .5 - p.x, y = b.y + 1.32 - p.y, d = Math.hypot(x, y);
+  if (d < .04) { p.walk = 0; p.fx = 0; p.fy = -1; return true; }
+  const go = Math.min(d, 3.6 * dt); p.x += x / d * go; p.y += y / d * go; p.walk += dt * 11; p.fx = x / d; p.fy = y / d; return false;
 }
 const nearHelm = (S, p) => [...S.blocks.values()].find((b) => b.type === "helm" && Math.hypot(b.x + .5 - p.x, b.y + .5 - p.y) < 1.7);
-function touching(S, x, y) { // how many planks lie on land when the raft is here
-  let n = 0; const e = S.sea.event;
-  for (const p of nearPlaces(S)) {
-    if (Math.hypot(p.x - x - CENTER, p.y - y - CENTER) > p.r * 1.25 + 30) continue;
-    for (const k of S.floor.keys()) { const i = k.indexOf(","), a = +k.slice(0, i), b = +k.slice(i + 1); if (onLand(p, x + a + .5, y + b + .5)) n++; }
+function touching(S, x, y, turn) { // how many planks lie on land when the raft is here
+  const e = S.sea.event?.kind === "ship" && S.sea.event, near = nearPlaces(S).filter((p) => Math.hypot(p.x - x - CENTER, p.y - y - CENTER) < p.r * 1.25 + 30); if (!e && !near.length) return 0;
+  const c = Math.cos(turn), n = Math.sin(turn); let hits = 0;
+  for (const k of S.floor.keys()) {
+    const i = k.indexOf(","), u = +k.slice(0, i) + .5 - CENTER, v = +k.slice(i + 1) + .5 - CENTER, wx = x + CENTER + u * c - v * n, wy = y + CENTER + u * n + v * c;
+    for (const p of near) if (onLand(p, wx, wy)) hits++;
+    if (e && Math.hypot(wx - e.x, wy - e.y) < 2.6) hits++;
   }
-  if (e?.kind === "ship") for (const k of S.floor.keys()) { const [a, b] = k.split(","); if (Math.hypot(x + +a + .5 - e.x, y + +b + .5 - e.y) < 2.6) n++; }
-  return n;
+  return hits;
 }
 const mayEnter = (S, zone) => { const z = ZONES[zone]; return (!z.needs || S.sea.parts[z.needs]) && (!z.flag || S.sea.flags[z.flag]); };
-function trySail(S, dx, dy) {
+function trySail(S, dx, dy, da = 0) {
   const s = S.sea, x = s.x + dx, y = s.y + dy, cx = x + CENTER, cy = y + CENTER, zone = zoneAt(cx, cy);
   if (cx < 14 || cy < 14 || cx > WORLD - 14 || cy > WORLD - 14) { stop(S, "Here be nothing. This is the end of the sea."); return false; }
   if (zone !== s.zone && !mayEnter(S, zone)) { stop(S, ZONES[zone].stop); return false; }
-  const now = touching(S, x, y);
-  if (now && now >= touching(S, s.x, s.y)) return false;
-  shift(S, dx, dy);
+  const now = touching(S, x, y, s.a + da);
+  if (now && now >= touching(S, s.x, s.y, s.a)) return false;
+  shift(S, dx, dy, da);
   if (zone !== s.zone) { s.zone = zone; emit(S, "zone", { zone }); if (!s.flags[`zone.${zone}`]) { s.flags[`zone.${zone}`] = 1; count(S, "zones"); } }
   return true;
 }
 function stop(S, text) { if ((S.sea.told || 0) < S.time) { S.sea.told = S.time + 4; for (const p of alive(S)) emit(S, "no", { who: p.id, text }); emit(S, "bump", {}); } }
-function shift(S, dx, dy) {
-  S.sea.x += dx; S.sea.y += dy;
-  for (const list of [S.mobs, S.shots]) for (const o of list) { o.x -= dx; o.y -= dy; }
-  for (const l of S.loot) if (!S.floor.has(key(l.x, l.y))) { l.x -= dx; l.y -= dy; }
+// Everything that is not on the raft keeps its place in the world. What sits on the deck comes along, and so does a monster that is after you.
+const aboard = (S, o) => S.floor.has(key(o.x, o.y)) || o.chase && Math.hypot(o.x - CENTER, o.y - CENTER) < 9;
+function shift(S, dx, dy, da) {
+  const free = [...S.mobs, ...S.shots, ...S.loot, ...S.players].filter((o) => !aboard(S, o)).map((o) => [o, toWorld(S, o.x, o.y)]), c = Math.cos(da), n = Math.sin(da);
+  S.sea.x += dx; S.sea.y += dy; S.sea.a += da;
+  for (const [o, w] of free) { Object.assign(o, toLocal(S, w.x, w.y)); if (da && o.vx !== undefined) { const { vx, vy } = o; o.vx = vx * c + vy * n; o.vy = vy * c - vx * n; if (o.angle !== undefined) o.angle += da; } }
   const way = Math.hypot(dx, dy); S.sea.drift += way; count(S, "sailed", way);
 }
+// A raft is no car: the wheel only turns it, faster when you have speed, and it glides on for a while. There is no reverse.
 function sail(S, inputs, dt) {
-  const s = S.sea, i = S.players.findIndex((p) => p.steer && !p.away && !p.down); let gx = 0, gy = 0;
-  if (i >= 0) {
-    const p = S.players[i], { x = 0, y = 0 } = inputs[i] || {}, l = Math.hypot(x, y), late = alive(S).some((q) => !S.floor.has(key(q.x, q.y)));
-    if (!nearHelm(S, p) || !S.day || s.fight) p.steer = false;
-    else if (l > .1) { if (late) stop(S, "Wait until everybody is on board"); else { const v = shipSpeed(S) / Math.max(1, l); gx = x * v; gy = y * v; s.turn = Math.atan2(x, y); } }
+  const s = S.sea, i = S.players.findIndex((p) => p.steer && !p.away && !p.down), p = S.players[i], top = shipSpeed(S); let wheel = 0, gas = 0, brake = 0;
+  if (p && (!nearHelm(S, p) || !S.day || s.fight)) p.steer = false;
+  if (p?.steer && takeWheel(S, p, dt)) {
+    const { x = 0, y = 0 } = inputs[i] || {}, soft = (v) => Math.abs(v) < .18 ? 0 : clamp(v, -1, 1); wheel = soft(x); gas = Math.max(0, soft(-y)); brake = Math.max(0, soft(y));
+    if ((gas || wheel) && alive(S).some((q) => !S.floor.has(key(q.x, q.y)))) { stop(S, "Wait until everybody is on board"); wheel = gas = 0; }
   }
-  const k = 1 - Math.exp(-(gx || gy ? 1.6 : 2.6) * dt); s.vx += (gx - s.vx) * k; s.vy += (gy - s.vy) * k;
-  if (Math.abs(s.vx) + Math.abs(s.vy) < .03) { s.vx = s.vy = 0; return; }
+  const ease = (rate) => 1 - Math.exp(-rate * dt);
+  s.v += (gas * top - s.v) * ease(gas * top > s.v ? .9 : !p?.steer ? 2.6 : brake ? 2.2 : .45);
+  s.w += (wheel * (.32 + .48 * Math.min(1, s.v / 4)) - s.w) * ease(3.2);
+  if (s.v < .04) s.v = 0; if (Math.abs(s.w) < .004) s.w = 0;
+  const k = ease(2.2), hx = Math.sin(s.a), hy = -Math.cos(s.a); s.vx += (hx * s.v - s.vx) * k; s.vy += (hy * s.v - s.vy) * k; // in a bend it slides a little
+  if (!s.v && Math.abs(s.vx) + Math.abs(s.vy) < .05) s.vx = s.vy = 0;
+  if (s.w && !trySail(S, 0, 0, s.w * dt)) { // no room to turn: the coast pushes the raft away
+    const near = nearPlaces(S).filter((q) => q.r).sort((q, r) => Math.hypot(q.x - s.x - CENTER, q.y - s.y - CENTER) - q.r - Math.hypot(r.x - s.x - CENTER, r.y - s.y - CENTER) + r.r)[0], from = s.event?.kind === "ship" && Math.hypot(s.event.x - s.x - CENTER, s.event.y - s.y - CENTER) < 12 ? s.event : near;
+    const ox = s.x + CENTER - (from?.x ?? 0), oy = s.y + CENTER - (from?.y ?? 0), l = Math.hypot(ox, oy) || 1; if (!trySail(S, ox / l * 1.6 * dt, oy / l * 1.6 * dt, s.w * dt)) trySail(S, ox / l * 1.6 * dt, oy / l * 1.6 * dt);
+  }
+  if (!s.vx && !s.vy) return;
   if (!trySail(S, s.vx * dt, s.vy * dt)) { // slide along the coast
-    if (!trySail(S, s.vx * dt, 0)) s.vx = 0;
-    if (!trySail(S, 0, s.vy * dt)) s.vy = 0;
+    const fast = Math.hypot(s.vx, s.vy), x = trySail(S, s.vx * dt, 0), y = !x && trySail(S, 0, s.vy * dt); if (fast > 2.5) emit(S, "bump", { hard: 1 });
+    if (!x) s.vx = 0; if (!y) s.vy = 0; s.v = Math.min(s.v, Math.max(0, s.vx * hx + s.vy * hy));
   }
-  if (s.drift > 7) { // something floats by
-    s.drift = 0; if (S.loot.length > 40 || roll(S, "sea") > .75) return;
-    const v = Math.hypot(s.vx, s.vy) || 1, side = (roll(S, "sea") - .5) * 26, x = CENTER + s.vx / v * 24 - s.vy / v * side, y = CENTER + s.vy / v * 24 + s.vx / v * side, zone = zoneNow(S);
-    if (landUnder(S, x, y)) return;
-    const special = { mist: "pearl", scrap: "gearwheel", marsh: "spore", ice: "frost", fire: "ember", abyss: "ink" }[s.zone], id = weighted(S, "sea", [["wood", 7], ["coconut", 1], ["fish", 1], ["slime", 1.5], ...(zone.level >= 4 ? [["iron", 1.5]] : []), ...(special ? [[special, .7]] : [])]);
-    float(S, id, id === "wood" ? 2 : 1, x, y);
-  }
+  if (s.drift > 7) { s.drift = 0; flotsam(S); boarders(S); }
+}
+function flotsam(S) { // something floats by
+  const s = S.sea; if (S.loot.length > 40 || roll(S, "sea") > .75) return;
+  const x = CENTER + (roll(S, "sea") - .5) * 26, y = CENTER - 24, zone = zoneNow(S); if (landUnder(S, x, y)) return;
+  const special = { mist: "pearl", scrap: "gearwheel", marsh: "spore", ice: "frost", fire: "ember", abyss: "ink" }[s.zone], id = weighted(S, "sea", [["wood", 7], ["coconut", 1], ["fish", 1], ["slime", 1.5], ...(zone.level >= 4 ? [["iron", 1.5]] : []), ...(special ? [[special, .7]] : [])]);
+  float(S, id, id === "wood" ? 2 : 1, x, y);
+}
+function boarders(S) { // now and then something swims up to a sailing raft, so you are never quite safe at the wheel
+  const s = S.sea; s.calm = (s.calm ?? 14) - 1; if (s.calm > 0 || S.night < 1 || S.left < 15 || s.fight || S.mobs.some((m) => m.chase)) return;
+  s.calm = 14 + Math.floor(roll(S, "sea") * 10); const n = 2 + (s.threat > 5) + (s.threat > 11);
+  for (let i = 0; i < n; i++) Object.assign(spawnMonster(S, pick(S, "sea", zoneNow(S).mobs), "normal", CENTER + (roll(S, "sea") - .5) * 9, CENTER - 8, s.threat), { chase: 1 });
+  emit(S, "boarders", {});
 }
 export const netted = (S, l) => ITEMS[l.item].kind === "mat" && l.life > 1e6 && [...S.blocks.values()].some((b) => b.type === "driftNet" && Math.hypot(b.x + .5 - l.x, b.y + .5 - l.y) < 3 + b.lvl);
 
@@ -166,19 +196,19 @@ export function mark(S, x, y, kind) { // click again on a marker to take it away
 
 /* ---------- Guards: they live somewhere and leave you alone until you come close ---------- */
 function guards(S) {
-  const s = S.sea, team = alive(S), far = (p, r) => !team.some((q) => Math.hypot(p.x - q.x - s.x, p.y - q.y - s.y) < r + p.r);
+  const s = S.sea, team = alive(S).map((q) => toWorld(S, q.x, q.y)), far = (p, r) => !team.some((q) => dist(p, q) < r + p.r);
   for (const p of nearPlaces(S)) {
     const away = far(p, 34); if (away && far(p, 46)) { if (S.mobs.some((m) => m.at === p.id && !m.altar)) S.mobs = S.mobs.filter((m) => m.at !== p.id || m.altar); continue; }
     if (away) continue;
     for (const t of thingsOf(S, p)) {
       if (t.t !== "camp" || s.camps[t.id] > S.night || S.mobs.some((m) => m.camp === t.id)) continue;
       const lvl = Math.max(1, ZONES[zoneAt(p.x, p.y)].level + Math.min(3, Math.floor(S.night / 8)));
-      t.guards.forEach((type, i) => { const a = i / t.guards.length * 6.28, m = spawnMonster(S, type, i === 3 ? "large" : "normal", p.x + t.x + Math.cos(a) * 1.7 - s.x, p.y + t.y + Math.sin(a) * 1.7 - s.y, lvl); Object.assign(m, { home: [m.x + s.x, m.y + s.y], camp: t.id, at: p.id, mad: 0 }); });
+      t.guards.forEach((type, i) => { const a = i / t.guards.length * 6.28, home = [p.x + t.x + Math.cos(a) * 1.7, p.y + t.y + Math.sin(a) * 1.7], at = toLocal(S, ...home), m = spawnMonster(S, type, i === 3 ? "large" : "normal", at.x, at.y, lvl); Object.assign(m, { home, camp: t.id, at: p.id, mad: 0 }); });
     }
   }
 }
 export function idle(S, m, dt) { // true = nothing to fight, so walk around at home
-  const s = S.sea, home = { x: m.home[0] - s.x, y: m.home[1] - s.y }, away = dist(m, home);
+  const s = S.sea, home = toLocal(S, ...m.home), away = dist(m, home);
   if (m.altar) { // a boss you woke up yourself
     m.gone = alive(S).some((p) => dist(p, home) < 30) ? 0 : (m.gone || 0) + dt;
     const far = Math.min(6.5, (PLACES[m.at]?.r || 8) * .62); if (away > far) { m.x += (home.x - m.x) / away * (away - far); m.y += (home.y - m.y) / away * (away - far); } // it stays on its island
@@ -227,7 +257,7 @@ export const catchOf = (S) => { const id = { mist: "pearl", abyss: "ink", ice: "
 const reach = (t) => (t.t === "deco" ? 0 : HARD[t.t] || .2) + 1.15;
 const VERB = { npc: (t) => `Talk to ${t.name}`, chest: () => "Open the chest", gate: () => "Open the door", machine: (t) => `Look at the ${t.name.toLowerCase()}`, altar: () => "Look closer", beacon: () => "Light the beacon", stone: () => "Read", note: () => "Read the note", dig: () => "Dig here", totem: (t) => `Turn the face: ${t.sign.toLowerCase()}`, poke: () => "Squeeze", board: () => "Read the board" };
 function reachable(S, p) { // the closest thing you can use
-  const s = S.sea, wx = p.x + s.x, wy = p.y + s.y; let best = null, least = 9;
+  const s = S.sea, { x: wx, y: wy } = toWorld(S, p.x, p.y); let best = null, least = 9;
   for (const q of nearPlaces(S)) {
     if (Math.hypot(q.x - wx, q.y - wy) > q.r * 1.3 + 3) continue;
     for (const t of thingsOf(S, q)) {
@@ -242,7 +272,7 @@ function reachable(S, p) { // the closest thing you can use
 export function focus(S, p) {
   if (p.steer) return { kind: "steer", text: "Let go of the wheel", x: p.x, y: p.y, h: 2.1 };
   const r = reachable(S, p);
-  if (r) return { kind: "touch", id: r.t.id, thing: r.t, text: r.t.t === "event" ? r.place.kind === "ship" ? "Help the ship" : "Grab the treasure" : VERB[r.t.t](r.t), x: r.place.x + r.t.x - S.sea.x, y: r.place.y + r.t.y - S.sea.y, h: { machine: 2.2, altar: 1.6, npc: 1.8 }[r.t.t] || 1.4 };
+  if (r) return { kind: "touch", id: r.t.id, thing: r.t, text: r.t.t === "event" ? r.place.kind === "ship" ? "Help the ship" : "Grab the treasure" : VERB[r.t.t](r.t), ...toLocal(S, r.place.x + r.t.x, r.place.y + r.t.y), h: { machine: 2.2, altar: 1.6, npc: 1.8 }[r.t.t] || 1.4 };
   const b = nearHelm(S, p); if (b && !S.sea.fight) return { kind: "steer", text: S.day ? "Sail" : "You cannot sail at night", x: b.x + .5, y: b.y + .5, h: 1.9 };
   return null;
 }
@@ -295,8 +325,8 @@ export function touch(S, p, id, yes) {
     if (!S.day) return say(t.name, "It only wakes up by day.");
     if (s.fight) return;
     if (!yes) return emit(S, "talk", { who: p.id, id: t.id });
-    const m = spawnMonster(S, t.boss, "normal", r.place.x + t.x - s.x, r.place.y + t.y - s.y, ZONES[zoneAt(r.place.x, r.place.y)].level); // no surprises: you chose this fight
-    Object.assign(m, { home: [m.x + s.x, m.y + s.y], altar: t.id, at: r.place.id, mad: 1e9, stun: 1.6 }); s.fight = { name: m.name };
+    const home = [r.place.x + t.x, r.place.y + t.y], at = toLocal(S, ...home), m = spawnMonster(S, t.boss, "normal", at.x, at.y, ZONES[zoneAt(r.place.x, r.place.y)].level); // no surprises: you chose this fight
+    Object.assign(m, { home, altar: t.id, at: r.place.id, mad: 1e9, stun: 1.6 }); s.fight = { name: m.name };
     emit(S, "boss", { name: m.name });
   }
 }
@@ -368,7 +398,7 @@ export function bounty(S, p) {
 export const kinds = (S) => [...zoneNow(S).mobs, ...(S.sea.night === "invasion" ? ["raider", "raider"] : [])];
 export function waveAt(S) { const team = alive(S), p = team[Math.floor(roll(S, "sea") * team.length)], r = S.sea.night === "fog" ? 8 : 11; return p && ashore(S, p) ? { x: p.x, y: p.y, r: 9 } : { x: CENTER, y: CENTER, r }; }
 export const pace = (S) => Math.max(.6, 4 - S.sea.threat * .1 - S.night * .09) / (NIGHTS[S.sea.night].rate || 1);
-export function dusk(S) { S.sea.vx = S.sea.vy = 0; S.sea.bolt = 3; }
+export function dusk(S) { Object.assign(S.sea, { v: 0, w: 0, vx: 0, vy: 0, bolt: 3 }); for (const m of S.mobs) m.chase = 0; }
 const spotNear = (S, min, max) => { for (let i = 0; i < 40; i++) { const a = roll(S, "sea") * 6.28, d = min + roll(S, "sea") * (max - min), x = S.sea.x + CENTER + Math.cos(a) * d, y = S.sea.y + CENTER + Math.sin(a) * d; if (x > 25 && y > 25 && x < WORLD - 25 && y < WORLD - 25 && mayEnter(S, zoneAt(x, y)) && !Object.values(PLACES).some((p) => Math.hypot(p.x - x, p.y - y) < p.r + 9)) return { x, y }; } return null; };
 export function dawn(S) {
   const s = S.sea, was = s.night, n = S.night + 1;
@@ -397,11 +427,11 @@ export function step(S, inputs, dt) {
   if (S.day && d > 1 && Math.hypot(m.x - s.x - CENTER, m.y - s.y - CENTER) > 13 + Math.sqrt(S.floor.size) / 2) { const x = m.x + (m.tx - m.x) / d * 1.5 * dt, y = m.y + (m.ty - m.y) / d * 1.5 * dt; if (Object.values(PLACES).some((p) => Math.abs(p.x - x) < 20 && Math.hypot(p.x - x, p.y - y) < p.r + 5)) { m.tx = m.x; m.ty = m.y; } else { m.x = x; m.y = y; } }
   if (s.event?.kind === "whale") {
     const e = s.event; e.x += Math.cos(e.a) * 1.1 * dt; e.y += Math.sin(e.a) * 1.1 * dt;
-    if (Math.hypot(e.x - s.x - CENTER, e.y - s.y - CENTER) < 14) { s.event = null; count(S, "whales"); emit(S, "whale", { x: e.x - s.x, y: e.y - s.y }); for (let i = 0; i < 7; i++) float(S, i < 4 ? "fish" : i < 6 ? "slime" : "gold", 1, e.x - s.x + Math.cos(i) * (1 + i * .4), e.y - s.y + Math.sin(i) * (1 + i * .4)); }
+    if (Math.hypot(e.x - s.x - CENTER, e.y - s.y - CENTER) < 14) { s.event = null; count(S, "whales"); const at = toLocal(S, e.x, e.y); emit(S, "whale", at); for (let i = 0; i < 7; i++) float(S, i < 4 ? "fish" : i < 6 ? "slime" : "gold", 1, at.x + Math.cos(i) * (1 + i * .4), at.y + Math.sin(i) * (1 + i * .4)); }
   }
   if (!S.day && s.night === "storm" && (s.bolt -= dt) <= 0) {
     s.bolt = 2.6 + roll(S, "sea") * 1.6; const p = pick(S, "sea", alive(S)); if (!p) return;
-    const close = roll(S, "sea") < .5, x = close ? p.x + (roll(S, "sea") - .5) * 2.4 : roll(S, "sea") * 9, y = close ? p.y + (roll(S, "sea") - .5) * 2.4 : roll(S, "sea") * 9;
+    const close = roll(S, "sea") < .5, spread = close ? 2.4 : 9, mid = close ? p : { x: CENTER, y: CENTER }, x = mid.x + (roll(S, "sea") - .5) * spread, y = mid.y + (roll(S, "sea") - .5) * spread;
     S.shots.push({ id: S.nextId++, kind: "bolt", x, y, vx: 0, vy: 0, life: 1.3, lob: 1, dmg: 9 + s.threat * 1.3, by: 0 }); emit(S, "warn", { x, y });
   }
   if ((s.tick -= dt) > 0) return;

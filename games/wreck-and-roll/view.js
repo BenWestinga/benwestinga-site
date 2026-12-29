@@ -1,7 +1,7 @@
 // Draws the game in 3D. It only reads the game state, it never changes the rules.
 import * as T from "../../assets/vendor/three.min.js";
 import { ITEMS, BLOCKS, GEAR, MONSTERS } from "./data.js";
-import { key, CENTER, defOf, focus as focusOf } from "./sim.js";
+import { key, CENTER, LOW, defOf, focus as focusOf } from "./sim.js";
 import { dry } from "./campaign.js";
 import { basics, sculpt, makeBlock, makeItem, makeAnything, makePlayer, dressPlayer, makeMonster, moveLimbs, makeShot, makeCrop, makeFlag, levelStuds, floorGeometry, logGeometry } from "./models.js";
 import { PETS, SHIP, THINGS } from "./models-extra.js";
@@ -34,33 +34,34 @@ const WAVES = `
   }`;
 const waterShader = {
   vertexShader: `${WAVES}
-    uniform float time; uniform vec2 drift; varying vec3 world;
+    uniform float time, heading; uniform vec2 drift; varying vec3 world;
     void main() {
       vec4 w = modelMatrix * vec4(position, 1.0);
-      w.y += waves(w.xz + drift, time).z;
+      vec2 q = w.xz - 4.5; w.y += waves(vec2(q.x * cos(heading) - q.y * sin(heading), q.x * sin(heading) + q.y * cos(heading)) + 4.5 + drift, time).z;
       world = w.xyz;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `${WAVES}
-    uniform float time, sunPower; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; uniform vec2 drift, span; uniform vec4 haze, isle[6]; uniform int isles; varying vec3 world;
+    uniform float time, sunPower, heading; uniform float moon; uniform vec3 sunDir, body, sun, deep, shallow, top, low, lamp, lampPos; uniform sampler2D raft; uniform vec2 drift, span; uniform vec4 haze, isle[6]; uniform int isles; varying vec3 world;
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
     float soft(vec2 p) { float s = noise(p) * 0.5; p = turn * p * 2.03 + 1.7; s += noise(p) * 0.27; p = turn * p * 2.11 + 4.1; s += noise(p) * 0.15; p = turn * p * 2.07; return s + noise(p) * 0.08; }
     float ripples(vec2 p) { return noise(turn * p * 1.4 + time * vec2(0.35, 0.2)) * 0.5 + noise(turn * turn * p * 3.1 - time * vec2(0.3, 0.45)) * 0.28 + noise(p * 6.7 + time * vec2(-0.6, 0.5)) * 0.14 + noise(turn * p * 14.0 + time * vec2(0.7, -0.8)) * 0.08; }
     void main() {
-      vec2 here = world.xz, p = here + drift; // the pattern of the waves belongs to the sea, not to the raft
+      mat2 turned = mat2(cos(heading), sin(heading), -sin(heading), cos(heading)); // the raft turns, so the sea turns the other way
+      vec2 here = world.xz, p = turned * (here - 4.5) + 4.5 + drift; // the pattern of the waves belongs to the sea, not to the raft
       float shore = 0.0, shoal = 0.0, reef = 0.0;
       for (int i = 0; i < 6; i++) { // shallow water and foam around islands
         if (i >= isles) break;
         vec2 d = here - isle[i].xy; float l = length(d), r = isle[i].z, s = isle[i].w; if (l > r * 1.25 + 6.0) continue;
-        bool low = s > 50.0; if (low) s -= 100.0; float a = atan(d.y, d.x), k = l - r * (1.0 + 0.13 * sin(a * 3.0 + s) + 0.08 * sin(a * 5.0 + s * 2.3));
+        bool low = s > 50.0; if (low) s -= 100.0; vec2 b = turned * d; float a = atan(b.y, b.x), k = l - r * (1.0 + 0.13 * sin(a * 3.0 + s) + 0.08 * sin(a * 5.0 + s * 2.3));
         if (low) reef = max(reef, smoothstep(1.2, -1.2, k)); else shore = max(shore, smoothstep(0.75, -0.15, k));
         shoal = max(shoal, smoothstep(5.0, -0.5, k));
       }
       float far = length(cameraPosition - world), detail = 1.0 / (1.0 + far * far * 0.0009);
       float e = 0.06, h = ripples(p);
-      vec2 slope = waves(p, time).xy + vec2(ripples(p + vec2(e, 0)) - h, ripples(p + vec2(0, e)) - h) / e * 0.13 * detail;
+      vec2 slope = waves(p, time).xy + vec2(ripples(p + vec2(e, 0)) - h, ripples(p + vec2(0, e)) - h) / e * 0.13 * detail; slope = slope * turned; // back to the direction you look in
       vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y)), v = normalize(cameraPosition - world), l = normalize(sunDir);
       float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
       vec3 r = reflect(-v, n);
@@ -77,7 +78,7 @@ const waterShader = {
       float glint = pow(max(dot(n, normalize(body + v)), 0.0), 900.0) * smoothstep(0.45, 0.7, soft(p * 4.0 + time * 0.6));
       color += sun * glint * sunPower * 0.9;
       // The sun or moon itself, mirrored and broken up by the waves.
-      vec2 calm = waves(p, time).xy * 0.16 + (slope - waves(p, time).xy) * 0.07;
+      vec2 calm = (waves(p, time).xy * turned) * 0.09 + slope * 0.07;
       vec3 back = reflect(-v, normalize(vec3(-calm.x, 1.0, -calm.y)));
       float near2 = dot(back, body);
       color += mix(sun, vec3(0.86, 0.92, 1.0), moon) * (smoothstep(0.9988, 0.9994, near2) * mix(0.8, 0.62, moon) + pow(max(near2, 0.0), 160.0) * mix(0.25, 0.16, moon)) * min(1.0, sunPower * mix(0.5, 1.1, moon));
@@ -159,7 +160,7 @@ export function createView(canvas, overlay) {
   const MASK = 192, maskData = new Uint8Array(MASK * MASK), mask = new T.DataTexture(maskData, MASK, MASK, T.RedFormat);
   mask.magFilter = mask.minFilter = T.LinearFilter;
   const shared = Object.fromEntries(["sun", "deep", "shallow", "top", "low", "lamp"].map((k) => [k, { value: new T.Color() }]));
-  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() }, drift: { value: new T.Vector2() }, span: { value: new T.Vector2(1, 100) }, haze: { value: new T.Vector4() }, isles: { value: 0 }, isle: { value: Array.from({ length: 6 }, () => new T.Vector4()) } });
+  Object.assign(shared, { moon: { value: 0 }, body: { value: new T.Vector3(1, 1, 1) }, time: { value: 0 }, sunPower: { value: 1 }, stars: { value: 0 }, sunDir: { value: new T.Vector3(1, 1, 1) }, raft: { value: mask }, lampPos: { value: new T.Vector3() }, drift: { value: new T.Vector2() }, heading: { value: 0 }, span: { value: new T.Vector2(1, 100) }, haze: { value: new T.Vector4() }, isles: { value: 0 }, isle: { value: Array.from({ length: 6 }, () => new T.Vector4()) } });
   const water = new T.Mesh(new T.PlaneGeometry(320, 320, 160, 160).rotateX(-Math.PI / 2), new T.ShaderMaterial({ ...waterShader, uniforms: shared }));
   water.position.set(CENTER, -.42, CENTER); water.frustumCulled = false;
   const sky = new T.Mesh(new T.SphereGeometry(200, 32, 20), new T.ShaderMaterial({ ...skyShader, uniforms: shared, side: T.BackSide, depthWrite: false }));
@@ -202,7 +203,7 @@ export function createView(canvas, overlay) {
   const world = new T.Group(); scene.add(world);
   let floors = [], floorSign = "", S = null, P = null, people = [], flags = [], hour = -1, shake = 0, time = 0, menu = true, orbit = 0, slowFrames = 0, frames = 0;
   const focus = new T.Vector3(CENTER, 0, CENTER);
-  let cam = 30, pull = 1, styles = [];
+  let cam = 30, pull = 1, styles = [], compass = null, lag = 0, tilt = 0, dip = 0; // compass: which way the camera looks; lag: how far it is behind the raft
   const views = { blocks: new Map(), mobs: new Map(), loot: new Map(), shots: new Map() };
 
   /* ---------- Particles and rings ---------- */
@@ -349,7 +350,7 @@ machine(e) {
       else if (b.type === "magnet") u.head.rotation.y += dt * .8;
       else if (b.type === "mousetrap") u.head.rotation.x = reach(u.head.rotation.x, b.fire > 0 || b.cd > 0 && b.cd < 4.9 ? Math.PI : 0, b.fire > 0 ? 40 : 3, dt);
       else if (b.type === "glove") { u.angle = turn(u.angle || 0, b.angle || 0, 20, dt); u.head.rotation.y = u.angle; u.head.position.set(Math.sin(u.angle) * act * .75, .62, Math.cos(u.angle) * act * .75); }
-      else if (b.type === "helm") { const s = S.sea, busy = S.players.some((p) => p.steer); u.spin = reach(u.spin || 0, busy && s ? Math.max(-1.6, Math.min(1.6, s.vx * .25)) : 0, 4, dt); u.head.rotation.z = -u.spin + (busy ? Math.sin(time * 2) * .06 : 0); }
+      else if (b.type === "helm") { const s = S.sea, busy = S.players.some((p) => p.steer); u.spin = (u.spin || 0) + (s ? s.w * 3.2 : 0) * dt; if (!busy) u.spin = reach(u.spin % (Math.PI / 4), 0, 3, dt); u.head.rotation.z = -u.spin + (busy ? Math.sin(time * 2) * .04 : 0); }
       else if (b.type === "repairDrone") { const o = hurtBlock || b; u.gx = reach(u.gx ?? b.x, o.x, 2, dt); u.gy = reach(u.gy ?? b.y, o.y, 2, dt); const dx = u.gx - b.x, dy = u.gy - b.y, a = -v.rotation.y; u.head.position.set(dx * Math.cos(a) + dy * Math.sin(a), 1.35 + Math.sin(time * 2.4 + b.x) * .12, -dx * Math.sin(a) + dy * Math.cos(a)); u.head.rotation.y += dt * 3; }
       else if (["vortex", "moonLamp", "clockPost", "clam", "aquarium"].includes(b.type)) u.head.rotation.y += dt * ({ vortex: 3.4, clam: 0, clockPost: 0 }[b.type] ?? .6);
       else { u.angle = turn(u.angle || 0, (b.angle || 0) - v.rotation.y, 14, dt); u.head.rotation.y = u.angle; u.head.position.z = b.fire > 0 ? -Math.cos(u.angle) * .1 : 0; u.head.position.x = b.fire > 0 ? -Math.sin(u.angle) * .1 : 0; }
@@ -397,8 +398,8 @@ machine(e) {
     u.body.rotation.x = p.walk ? .07 : 0; u.body.rotation.z = Math.sin(p.walk) * .04;
     u.body.scale.y = 1 + (p.walk ? 0 : Math.sin(time * 2.4) * .012);
     u.legs.forEach((l, i) => { l.rotation.x = p.swim ? Math.sin((lie > .3 ? p.walk * 1.6 : time * 5) + i * Math.PI) * .45 : Math.sin(p.walk + i * Math.PI) * .75 * (p.walk ? 1 : 0); });
-    const weapon = GEAR[p.wear.weapon], tool = p.fish > 0 ? "rod" : "";
-    if (u.tool !== tool) { u.tool = tool; u.rod?.removeFromParent(); u.rod = null; if (tool) { u.rod = makeItem(tool); u.rod.scale.setScalar(1.8); u.rod.rotation.set(.9, 0, 0); u.hands[1].add(u.rod); } if (u.worn.weapon?.objects[0]) u.worn.weapon.objects[0].visible = !tool; }
+    const weapon = !p.steer && GEAR[p.wear.weapon], tool = p.fish > 0 ? "rod" : p.steer ? "wheel" : "";
+    if (u.tool !== tool) { u.tool = tool; u.rod?.removeFromParent(); u.rod = null; if (tool === "rod") { u.rod = makeItem(tool); u.rod.scale.setScalar(1.8); u.rod.rotation.set(.9, 0, 0); u.hands[1].add(u.rod); } if (u.worn.weapon?.objects[0]) u.worn.weapon.objects[0].visible = !tool; }
     u.hands.forEach((h, i) => {
       const q = i ? 1 : -1, walk = p.walk ? Math.sin(p.walk + i * Math.PI) * .12 : 0;
       h.rotation.set(0, 0, 0);
@@ -406,6 +407,9 @@ machine(e) {
         const a = p.walk * .5 + i * Math.PI, w = time * 3.2;
         h.position.set(q * mix(.4 + Math.sin(w) * .1, .25, lie), mix(.68 + Math.cos(w) * .04, .72 + Math.cos(a) * .42, lie), mix(.16 + Math.cos(w * .5) * .1, .02 + Math.sin(a) * .34, lie));
         h.rotation.x = lie * (a % 6.28); return;
+      }
+      if (p.steer && !p.walk) { // both hands go round with the wheel, and grab a new spoke now and then
+        const a = Math.sin((S.sea?.w || 0) * 1.6 + Math.sin(time * 5) * .25 * Math.min(1, Math.abs(S.sea?.w || 0) * 2)) * .9, r = .25; h.position.set(q * r * Math.cos(a), .74 - q * r * Math.sin(a), .5); u.body.rotation.x = .1; u.body.rotation.z = -(S.sea?.w || 0) * .1; return;
       }
       if (!weapon) h.position.set(q * .29 - q * (q === p.hand ? swing * .17 : 0), .45 + (q === p.hand ? swing * .08 : 0), .1 - walk + (q === p.hand ? swing * .72 : 0)); // the original punch
       else if (weapon.kind === "bow") { h.position.set(i ? .06 : -.02, .52, i ? .36 : .3 - swing * .28); if (i) h.rotation.y = 0; }
@@ -501,11 +505,14 @@ machine(e) {
     const tile = Math.max(40, Math.min(w / 10, Math.min(w / 17, (h - 100) / 11.2) * 1.22, 92 * scale)), far = h / (2 * tile * Math.tan(FOV * Math.PI / 360)) * pull;
     // On an island the camera goes along with you. While sailing it moves back, so you see more of the sea.
     const loose = S.sea ? mix(.72, 1, Math.max(0, Math.min(1, (Math.hypot(P.x - CENTER, P.y - CENTER) - 4) / 5))) : .72, ahead = P.steer ? 1.1 : 0;
-    pull = reach(pull, P.steer ? 1.55 : S.sea?.fight ? 1.18 : 1, 2.2, dt); cam = far;
-    focus.x = reach(focus.x, mix(CENTER, P.x, loose) + ahead * (S.sea?.vx || 0) * .3, 5, dt); focus.z = reach(focus.z, mix(CENTER, P.y, loose) + .25 + ahead * (S.sea?.vy || 0) * .3, 5, dt);
+    pull = reach(pull, P.steer ? 1.6 : S.sea?.fight ? 1.18 : 1, 2.2, dt); cam = far;
+    // The camera turns along a little later than the raft, so you see the raft swing round.
+    if (S.sea) { compass ??= S.sea.a; let off = compass - S.sea.a; off *= Math.exp(-(P.steer ? 1.5 : 4) * dt); if (Math.abs(off) < .0005) off = 0; compass = S.sea.a + Math.max(-.85, Math.min(.85, off)); lag = compass - S.sea.a; } else lag = 0;
+    const reach2 = ahead * (S.sea?.v || 0) * .32;
+    focus.x = reach(focus.x, mix(CENTER, P.x, loose), 5, dt); focus.z = reach(focus.z, mix(CENTER, P.y, loose) + .25 - reach2, 5, dt);
     shake = Math.max(0, shake - dt * .9);
     const j = shake * shake * 2.2;
-    camera.position.set(focus.x + Math.sin(time * 61) * j, Math.sin(PITCH) * far + Math.sin(time * 47) * j, focus.z + Math.cos(PITCH) * far);
+    camera.position.set(focus.x + Math.sin(time * 61) * j - Math.sin(lag) * Math.cos(PITCH) * far, Math.sin(PITCH) * far + Math.sin(time * 47) * j, focus.z + Math.cos(lag) * Math.cos(PITCH) * far);
     camera.lookAt(focus.x + Math.sin(time * 61) * j, 0, focus.z);
   }
   const spot = new T.Vector3(), ray = new T.Raycaster(), ground = new T.Plane(new T.Vector3(0, 1, 0), 0);
@@ -625,11 +632,11 @@ machine(e) {
     hasIcon: (id) => icons.has(id),
     // me = which of the players is you; crew = the name, character and flag of everyone on board
     setGame(state, me = 0, crew = []) {
-      S = state; P = S.players[me]; hour = -1; styles = S.players.map((p, i) => crew[i]?.style || {}); pull = 1; hurtBlock = null; land.setGame(S);
+      S = state; P = S.players[me]; hour = -1; styles = S.players.map((p, i) => crew[i]?.style || {}); pull = 1; compass = null; hurtBlock = null; land.setGame(S);
       const deck = RAFTS[styles[0].raft]; basics().raft.color.set(deck?.[1] || "#ffffff").multiplyScalar(deck?.[2] || 1);
       for (const o of [...people, ...flags]) { o.userData.dispose?.(); o.userData.pet?.removeFromParent(); world.remove(o); }
       people = S.players.map((p, i) => { const o = makePlayer(p.look, styles[i]); o.scale.setScalar(1.12); o.rotation.order = "YXZ"; world.add(o); return o; });
-      flags = S.players.map((p, i) => { const f = makeFlag(crew[i]?.flag, i ? 1 : -1, FLAGS[styles[i].flag]?.[1]); f.position.set(i ? 9.08 : -.08, 0, 2.6); world.add(f); return f; });
+      flags = S.players.map((p, i) => { const f = makeFlag(crew[i]?.flag, i ? 1 : -1, FLAGS[styles[i].flag]?.[1]); const row = [...S.floor.keys()].filter((k) => k.endsWith(`,${LOW}`)).map((k) => parseInt(k)); f.position.set(i ? Math.max(...row) + 1.08 : Math.min(...row) - .08, 0, LOW + .6); world.add(f); return f; });
       words.length = bits.length = 0; for (const m of Object.values(views)) { for (const v of m.values()) world.remove(v); m.clear(); }
     },
     setScale(v) { scale = v; },
@@ -644,7 +651,8 @@ machine(e) {
       sync(views.mobs, S.mobs, (m) => lightShadow(makeMonster(m.type, m.variant)), (v, m) => updateMob(v, m, dt));
       sync(views.loot, S.loot, (l) => { const g = makeItem(l.item); g.scale.setScalar(.85); return g; }, (v, l) => { v.position.set(l.x, l.z + .06 + Math.sin(time * 3 + l.id) * .04 + (S.sea ? land.ground(l.x, l.y) ?? -.38 : 0), l.y); v.rotation.y = time * 1.4 + l.id; v.visible = l.life > 6 || Math.floor(time * 8) % 2 === 0; });
       sync(views.shots, S.shots, (s) => makeShot(s.kind), (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.kind === "bolt" ? .06 + (S.sea && land.ground(s.x, s.y) || 0) : s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob && s.kind !== "bolt") v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
-      world.rotation.z = Math.sin(time * .8) * .0035; world.rotation.x = Math.sin(time * .63) * .003;
+      tilt = reach(tilt, (S.sea?.w || 0) * Math.min(1, S.sea?.v / 4 || 0) * .055, 3, dt); dip = reach(dip, -Math.min(.03, (S.sea?.v || 0) * .004), 2, dt); // it leans over in a bend, and lifts its nose
+      world.rotation.z = Math.sin(time * .8) * .0035 + tilt; world.rotation.x = Math.sin(time * .63) * .003 - dip; world.position.y = CENTER * (world.rotation.x - world.rotation.z);
       showBuild(build); updateBits(dt); updateSpots();
       renderer.render(scene, camera);
       drawOverlay(dt);

@@ -33,7 +33,7 @@ export function createChart({ el, button }, act) {
     const e = s.event; if (e && e.kind !== "whale" && (small ? Math.hypot(e.x - cx, e.y - cy) < 70 : 1)) text({ raid: "⚔", ship: "⚑", treasure: "◆" }[e.kind], X(e.x), Y(e.y) + 6 * d, small ? 15 : 20, "#ff9a5a");
     if (seen(S, s.merchant.x, s.merchant.y)) text("$", X(s.merchant.x), Y(s.merchant.y) + 5 * d, small ? 13 : 17, "#8dff9a");
     for (const [x, y, m] of s.marks) text(MARKS[m][0], X(x), Y(y) + 6 * d, small ? 14 : 20, MARKS[m][1]);
-    const x = X(s.x + CENTER), y = Y(s.y + CENTER), r = (small ? 7 : 9) * d; g.save(); g.translate(x, y); g.rotate(Math.PI - s.turn); g.beginPath(); g.moveTo(0, -r * 1.35); g.lineTo(r, r); g.lineTo(0, r * .5); g.lineTo(-r, r); g.closePath(); g.fillStyle = "#ffffff"; g.strokeStyle = "#1c1216"; g.lineWidth = 3 * d; g.stroke(); g.fill(); g.restore();
+    const x = X(s.x + CENTER), y = Y(s.y + CENTER), r = (small ? 7 : 9) * d; g.save(); g.translate(x, y); g.rotate(s.a); g.beginPath(); g.moveTo(0, -r * 1.35); g.lineTo(r, r); g.lineTo(0, r * .5); g.lineTo(-r, r); g.closePath(); g.fillStyle = "#ffffff"; g.strokeStyle = "#1c1216"; g.lineWidth = 3 * d; g.stroke(); g.fill(); g.restore();
   }
   return {
     mini(canvas, S) { const d = Math.min(2, devicePixelRatio || 1), w = Math.round(canvas.clientWidth * d); if (!w) return; if (canvas.width !== w) canvas.width = canvas.height = w; draw(canvas, S, w / 130, S.sea.x + CENTER, S.sea.y + CENTER, true); },
