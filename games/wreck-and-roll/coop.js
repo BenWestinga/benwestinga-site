@@ -5,7 +5,7 @@ import { MONSTERS, VARIANTS } from "./data.js";
 const TYPES = Object.keys(MONSTERS), KINDS = Object.keys(VARIANTS);
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
 const FLAGS = ["stun", "stone", "ice", "bubble", "slow", "burnFor", "rush", "bite", "slip", "hit"];
-const TEAM = ["items", "gear", "made", "goal", "night", "day", "long", "lvl", "over", "kills", "bps", "learned", "cheat"];
+const TEAM = ["items", "gear", "made", "goal", "night", "day", "long", "lvl", "over", "kills", "bps", "learned", "cheat", "shop"];
 const OWN = ["bar", "sel", "back", "wear", "taken", "choices", "owed", "stats", "down", "away", "ready", "kills"];
 const MOVING = ["x", "y", "fx", "fy", "walk", "swim", "hp", "breath", "hurt", "hidden", "shield", "lucky", "slip", "swing", "hand", "fish", "fallen"];
 
@@ -56,9 +56,9 @@ export function createHost(net) {
       net.quick({
         k: "s", t: r3(S.time), l: r2(S.left),
         p: S.players.map((p) => MOVING.map((k) => typeof p[k] === "number" ? r3(p[k]) : +!!p[k])),
-        m: S.mobs.map((m) => [m.id, TYPES.indexOf(m.type), KINDS.indexOf(m.variant), r2(m.x), r2(m.y), r2(m.z), r2(m.hp), m.max, r2(m.angle), FLAGS.reduce((s, f, i) => s | (m[f] > 0) << i, 0)]),
+        m: S.mobs.map((m) => [m.id, TYPES.indexOf(m.type), KINDS.indexOf(m.variant), r2(m.x), r2(m.y), r2(m.z), r2(m.hp), m.max, r2(m.angle), FLAGS.reduce((s, f, i) => s | (m[f] > 0) << i, 0), ...(m.tier ? [m.tier, m.cast ? 1 : 0] : [])]),
         o: S.loot.map((l) => [l.id, l.item, l.n, r2(l.x), r2(l.y), r2(l.z), l.life > 1e6 ? 999 : r2(l.life)]),
-        h: S.shots.map((s) => [s.id, s.kind, r2(s.x), r2(s.y), r2(s.vx), r2(s.vy), r2(s.life), s.lob ? 1 : 0, s.wait > 0 ? 1 : 0]),
+        h: S.shots.map((s) => [s.id, s.kind, r2(s.x), r2(s.y), r2(s.vx), r2(s.vy), r2(s.life), s.lob ? 1 : 0, s.wait > 0 ? 1 : 0, s.r ? r2(s.r) : 0]),
       });
     },
   };
@@ -91,7 +91,7 @@ export function createGuest(net) {
     const before = new Map(a.m.map((m) => [m[0], m])), alive = new Map();
     S.mobs = b.m.map((n) => {
       const o = before.get(n[0]) || n, m = mobs.get(n[0]) || { id: n[0], type: TYPES[n[1]], variant: KINDS[n[2]], size: MONSTERS[TYPES[n[1]]].size * VARIANTS[KINDS[n[2]]].size, name: `${VARIANTS[KINDS[n[2]]].name} ${MONSTERS[TYPES[n[1]]].name}`.trim(), t: n[0], angle: n[8], vx: 0, vy: 0 };
-      m.x = blend(o[3], n[3], t); m.y = blend(o[4], n[4], t); m.z = blend(o[5], n[5], t); m.hp = n[6]; m.max = n[7]; m.angle = spin(o[8], n[8], t); m.t += dt;
+      m.x = blend(o[3], n[3], t); m.y = blend(o[4], n[4], t); m.z = blend(o[5], n[5], t); m.hp = n[6]; m.max = n[7]; m.angle = spin(o[8], n[8], t); m.t += dt; if (n[10]) { m.tier = n[10]; m.cast = n[11]; }
       FLAGS.forEach((f, i) => { const on = n[9] >> i & 1; m[f] = f === "bite" ? on ? m.bite > 0 ? Math.max(.01, m.bite - dt) : .25 : 0 : on ? .1 : 0; });
       alive.set(m.id, m); return m;
     });
@@ -100,7 +100,7 @@ export function createGuest(net) {
     S.loot = b.o.map((n) => { const o = laid.get(n[0]) || n, l = loot.get(n[0]) || { id: n[0], item: n[1], n: n[2], vx: 0, vy: 0, vz: 0 }; l.x = blend(o[3], n[3], t); l.y = blend(o[4], n[4], t); l.z = blend(o[5], n[5], t); l.life = n[6]; lying.set(l.id, l); return l; });
     loot = lying;
     const late = b.t - S.time;
-    S.shots = b.h.map(([id, kind, x, y, vx, vy, life, lob, w]) => ({ id, kind, x: x - vx * late, y: y - vy * late, vx, vy, life: life + late, lob, wait: w }));
+    S.shots = b.h.map(([id, kind, x, y, vx, vy, life, lob, w, r]) => ({ id, kind, r: r || undefined, x: x - vx * late, y: y - vy * late, vx, vy, life: life + late, lob, wait: w }));
     for (const x of S.blocks.values()) { x.shake = Math.max(0, (x.shake || 0) - dt); x.cd -= dt; }
   }
   return {

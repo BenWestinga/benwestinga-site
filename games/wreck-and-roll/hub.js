@@ -3,7 +3,7 @@ import { BLUEPRINTS, ITEMS, RECIPES, BLOCKS, MONSTERS } from "./data.js";
 import { RARITY, BLUEPRINT_IDS } from "./blueprints.js";
 import { PLACES } from "./world.js";
 import { KINDS, COLORS, SKINS, SAILS, RAFTS, LIGHTS, TRAILS, FLAGS, BADGES, TROPHIES, nameOf } from "./cosmetics.js";
-import { ACHIEVEMENTS, CATEGORIES, HARD, BOARDS, valueOf, howToGet } from "./progress.js";
+import { ACHIEVEMENTS, CATEGORIES, HARD, BOARDS, valueOf } from "./progress.js";
 import { paintFlag } from "./models.js";
 import * as net from "./net.js";
 
@@ -21,26 +21,29 @@ export function createHub(ui, audio, account, profile) {
   function plate(f, run) { const inside = [portrait(f), el("span", "", nameOfPlayer(f), el("small", "", [f.style?.title && nameOf(`title:${f.style.title}`), f.lvl && `Level ${f.lvl}`].filter(Boolean).join(" · ")))], b = run ? button("", "plate", run) : el("div", "plate"); b.append(...inside); return b; }
 
   /* ---------- One big window with tabs, a list and details ---------- */
-  function sheet(title, tabs, now, pick, back) {
-    const list = el("div", "all"), detail = el("div", "detail"), row = el("div", "tabs"), box = el("div", "sheet atlas", el("header", "", el("h1", "", title), button("✕", "round red", () => { audio.play("click"); back(); })), row, el("div", "pages", list, detail));
+  function sheet(title, tabs, now, pick, back, cls = "") {
+    const list = el("div", "all"), detail = el("div", "detail"), row = el("div", "tabs"), box = el("div", `sheet atlas ${cls}`, el("header", "", el("h1", "", title), button("✕", "round red", () => { audio.play("click"); back(); })), row, el("div", "pages", list, detail));
     box.querySelector("header button").setAttribute("aria-label", "Close");
     for (const [id, [name, picture]] of Object.entries(tabs)) { const b = button("", id === now ? "on" : "", () => { audio.play("click"); pick(id); }); b.append(pic(picture), name); row.append(b); }
     modal.replaceChildren(box); modal.hidden = false; return { list, detail, box };
   }
   function cells(place, sections) { // [title, [[picture, name, cls, show, extra]]]
     let chosen, first;
-    const open = (c, [picture, name, , show]) => { chosen?.classList.remove("on"); chosen = c; c.classList.add("on"); place.detail.replaceChildren(typeof picture === "string" ? pic(picture) : picture(), el("div", "what", el("b", "", name), ...show())); place.detail.scrollTop = 0; };
-    for (const [title, items] of sections) place.list.append(el("h3", "", title), items.length ? el("div", "grid", ...items.map((it) => { const c = button("", `cell ${it[2]}`, () => { audio.play("click"); open(c, it); }); if (typeof it[0] === "string") ui.lazy(c, it[0]); else c.append(it[0]()); if (it[4]) c.append(it[4]); c.title = it[1]; c.setAttribute("aria-label", it[1]); first ||= [c, it]; if (it.pick) first = [c, it]; return c; })) : el("p", "", "Coming soon"));
+    const open = (c, [picture, name, , show]) => { chosen?.classList.remove("on"); chosen = c; c.classList.add("on"); place.detail.replaceChildren(typeof picture === "string" ? pic(picture, 360) : picture(), el("div", "what", el("b", "", name), ...show())); place.detail.scrollTop = 0; };
+    for (const [title, items] of sections) place.list.append(el("h3", "", title), items.length ? el("div", "grid", ...items.map((it) => { const c = button("", `cell ${it[2]}`, () => { audio.play("click"); open(c, it); }); if (typeof it[0] === "string") ui.lazy(c, it[0], 224); else c.append(it[0]()); c.append(el("span", "name", it[1])); if (it[4]) c.append(it[4]); c.title = it[1]; c.setAttribute("aria-label", it[1]); first ||= [c, it]; if (it.pick) first = [c, it]; return c; })) : el("p", "", "Coming soon"));
     if (first) open(...first);
   }
-  const reward = (id) => { const [kind] = id.split(":"); return `${KINDS[kind][0]}: ${nameOf(id)}`; };
+  // A picture with a name and something below it, side by side.
+  const strip = (picture, name, more = "") => el("div", "strip", typeof picture === "string" ? pic(picture, 160) : picture, el("div", "", el("b", "", name), more));
+  const reward = (id) => { const [k, v] = id.split(":"), s = swatch(k, v); return strip(s, nameOf(id), el("span", "", KINDS[k][0])); };
+  const sources = (full) => Object.values(ACHIEVEMENTS).filter((x) => x.gives?.includes(full));
 
   /* ---------- Collection ---------- */
   const TABS = { achievements: ["Achievements", "goldCrown"], blueprints: ["Blueprints", "thing:note"], looks: ["Looks", "look"], trophies: ["Trophies", "mob:kingCrab:normal"] };
   let tab = "achievements", kind = "title", backTo = () => {}, keepOn = "";
   function collection(back = backTo) {
     backTo = back; const p = account.p, tabs = { ...TABS, looks: ["Looks", dressed(profile.face())], achievements: ["Achievements", "luckyCoin"] };
-    const place = sheet("Collection", tabs, tab, (id) => { tab = id; keepOn = ""; collection(); }, back);
+    const place = sheet("Collection", tabs, tab, (id) => { tab = id; keepOn = ""; collection(); }, back, "big");
     ({ achievements, blueprints, looks, trophies })[tab](place, p);
   }
   function achievements(place, p) {
@@ -52,7 +55,7 @@ export function createHub(ui, audio, account, profile) {
         const at = p.ach[x.id], secret = x.hidden && !at, value = Math.min(x.goal[2], valueOf(p, x.goal)), bar = el("i", "part"); bar.style.width = `${value / x.goal[2] * 100}%`;
         return [secret ? "thing:note" : x.icon, secret ? "A secret" : x.name, at ? `got hard${x.hard}` : "none", () => [
           el("p", "", secret ? "Nobody will tell you how to get this one." : x.text), el("div", "stats", el("span", "", CATEGORIES[cat]), el("span", "", `${"★".repeat(x.hard)}${"☆".repeat(5 - x.hard)} ${HARD[x.hard]}`)),
-          ...(at ? [el("p", "", `Unlocked on ${day(at)}`)] : secret ? [] : [meter(value, x.goal[2])]), ...(x.gives && !secret ? [el("small", "", "Reward"), ...x.gives.map((g) => el("p", "gift", reward(g)))] : []),
+          ...(at ? [el("p", "", `Unlocked on ${day(at)}`)] : secret ? [] : [meter(value, x.goal[2])]), ...(x.gives && !secret ? [el("h3", "", "You get"), ...x.gives.map(reward)] : []),
           ...(at ? [button(p.shown.includes(x.id) ? "On your profile" : "Show on my profile", p.shown.includes(x.id) ? "gold" : "blue", (e) => { account.show(x.id); const on = account.p.shown.includes(x.id); e.target.className = on ? "gold" : "blue"; e.target.textContent = on ? "On your profile" : "Show on my profile"; })] : [])], at ? null : bar];
       })];
     }));
@@ -77,8 +80,9 @@ export function createHub(ui, audio, account, profile) {
   function looks(place, p) {
     const owned = account.owned(), style = account.style(), row = el("div", "kinds-row", ...Object.entries(KINDS).map(([k, [name]]) => button(name, `tiny ${k === kind ? "gold" : "blue"}`, () => { audio.play("click"); kind = k; keepOn = ""; collection(); }))); place.list.append(row);
     const items = Object.keys(KINDS[kind][1]).map((id) => {
-      const full = `${kind}:${id}`, mine = owned.has(full), on = style[kind] === id, from = howToGet(full);
-      const look = kind, first = swatch(look, id), it = [typeof first === "string" ? first : () => swatch(look, id), nameOf(full), `${mine ? "got" : "none"}${on ? " worn" : ""}`, () => [el("p", "", mine ? "This is yours, forever." : !from || from.hidden && !p.ach[from.id] ? "Nobody knows where this comes from." : `Achievement: ${from.name}. ${from.text}.`), ...(mine ? [button(on ? "Take off" : "Use this", on ? "blue" : "", () => { audio.play("equip"); keepOn = id; account.wear(kind, id); collection(); })] : [])]];
+      const full = `${kind}:${id}`, mine = owned.has(full), on = style[kind] === id, from = sources(full);
+      const look = kind, first = swatch(look, id), it = [typeof first === "string" ? first : () => swatch(look, id), nameOf(full), `${mine ? "got" : "none"}${on ? " worn" : ""}`, () => [...(mine ? [button(on ? "Take off" : "Use this", on ? "blue" : "", () => { audio.play("equip"); keepOn = id; account.wear(kind, id); collection(); })] : []), el("h3", "", mine ? "You got this for" : "Do this to get it"),
+        ...from.map((x) => { const secret = x.hidden && !p.ach[x.id], n = Math.min(x.goal[2], valueOf(p, x.goal)); return secret ? strip("thing:note", "A secret", el("span", "", "Nobody will tell you")) : strip(x.icon, x.name, el("div", "", el("span", "", x.text), p.ach[x.id] ? el("em", "", "✓ Done") : meter(n, x.goal[2]))); })]];
       it.pick = keepOn ? keepOn === id : on; return it;
     });
     cells(place, [[`${KINDS[kind][0]} (${items.filter((i) => i[2].startsWith("got")).length}/${items.length}). They only change how you look.`, items]]);
@@ -90,7 +94,7 @@ export function createHub(ui, audio, account, profile) {
   async function ranks(back = backTo) {
     backTo = back; const pictures = { campaign: "ship:mast", endless: "cutlass", duel: "angryMask", achievements: "luckyCoin", blueprints: "thing:note", tournament: "goldenHook" }, place = sheet("Best players", Object.fromEntries(Object.entries(BOARDS).map(([id, b]) => [id, [b.name, pictures[id]]])), list, (id) => { list = id; ranks(); }, back);
     place.box.classList.add("ranks"); place.detail.remove(); const say = (t) => place.list.replaceChildren(el("p", "empty", t));
-    if (BOARDS[list].soon) return say("Coming soon. There are no tournaments yet."); say("One moment…");
+    say("One moment…");
     let r; try { r = await net.ask(`board?name=${list}`); } catch (e) { return say(e.message); } if (!place.list.isConnected) return;
     if (!r.rows.length) return say("Nobody yet. Will you be the first?");
     const row = (x, mine) => el("div", `rank${x.place < 4 ? ` top${x.place}` : ""}${mine ? " mine" : ""}`, el("em", "", String(x.place)), plate(x, () => { audio.play("click"); player(x.name, () => ranks()); }), el("strong", "", x.value.toLocaleString("en"), el("small", "", BOARDS[list].what)));

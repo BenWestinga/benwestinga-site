@@ -53,7 +53,7 @@ add("monocle", "epic", ["quest", "Become a regular customer of Mara"], 1, { gold
 trinket("krakenEye", "Eye of the Kraken", "star", "Machines do 40% more damage and see further", [["turret", "mul", 1.4], ["turretRange", "mul", 1.2]]);
 add("krakenEye", "mythic", ["boss", "kraken"], 1, { star: 7, slime: 10 }, 5);
 trinket("cloverJar", "Jar of Luck", "slime", "35% more loot", [["luck", "add", .35]]);
-add("cloverJar", "rare", ["event", "Floating treasure at sea"], 1, { slime: 6, stone: 2 }, 2);
+add("cloverJar", "rare", ["event", "A chest that washed ashore"], 1, { slime: 6, stone: 2 }, 2);
 trinket("mossHeart", "Moss Heart", "stone", "Slowly heals you all the time", [["regen", "add", 1.2]]);
 add("mossHeart", "epic", ["boss", "bogMother"], 1, { stone: 8, slime: 8 }, 2);
 

@@ -1,9 +1,9 @@
 // Draws the game in 3D. It only reads the game state, it never changes the rules.
 import * as T from "../../assets/vendor/three.min.js";
 import { ITEMS, BLOCKS, GEAR, MONSTERS } from "./data.js";
-import { key, CENTER, LOW, defOf, focus as focusOf } from "./sim.js";
+import { key, CENTER, LOW, defOf, focus as focusOf, shopSpot } from "./sim.js";
 import { dry } from "./campaign.js";
-import { basics, sculpt, makeBlock, makeItem, makeAnything, makePlayer, dressPlayer, makeMonster, moveLimbs, makeShot, makeCrop, makeFlag, levelStuds, floorGeometry, logGeometry } from "./models.js";
+import { basics, sculpt, makeBlock, makeItem, makeAnything, makePlayer, dressPlayer, makeMonster, moveLimbs, makeShot, makeCrop, makeFlag, levelStuds, makeShop, floorGeometry, logGeometry } from "./models.js";
 import { PETS, SHIP, THINGS } from "./models-extra.js";
 import { SAILS, RAFTS, LIGHTS, TRAILS, FLAGS } from "./cosmetics.js";
 import { createWorldView } from "./worldview.js";
@@ -209,7 +209,7 @@ export function createView(canvas, overlay) {
   const world = new T.Group(); scene.add(world);
   let floors = [], floorSign = "", S = null, P = null, people = [], flags = [], hour = -1, shake = 0, time = 0, menu = true, orbit = 0, slowFrames = 0, frames = 0;
   const focus = new T.Vector3(CENTER, 0, CENTER);
-  let cam = 30, pull = 1, styles = [], compass = null, lag = 0, tilt = 0, dip = 0; // compass: which way the camera looks; lag: how far it is behind the raft
+  let shopBoat = null, cam = 30, pull = 1, styles = [], compass = null, lag = 0, tilt = 0, dip = 0; // compass: which way the camera looks; lag: how far it is behind the raft
   const views = { blocks: new Map(), mobs: new Map(), loot: new Map(), shots: new Map() };
 
   /* ---------- Particles and rings ---------- */
@@ -262,7 +262,7 @@ machine(e) {
     },
     zap(e) { const n = Math.max(3, Math.round(Math.hypot(e.tx - e.x, e.ty - e.y) * 6)); for (let i = 0; i <= n; i++) burst(mix(e.x, e.tx, i / n) + (Math.random() - .5) * .2, .7 + (Math.random() - .5) * .3, mix(e.y, e.ty, i / n), "#9ff0ff", 1, { glow: true, speed: .3, up: .3, life: .22, size: .11 }); },
     snap(e) { burst(e.x, .3, e.y, "#e8eaec", 10, { up: 4 }); say(e.x, e.y, "SNAP!", "#ffe27a", 1.4); shake = Math.max(shake, .1); },
-    slip(e) { burst(e.x, .2, e.y, "#f3cf3a", 8, { speed: 3 }); say(e.x, e.y, "Whoops!", "#fff0b0", .9); },
+    slip(e) { burst(e.x, .2, e.y, "#a9cfdc", 8, { speed: 3 }); say(e.x, e.y, "Whoops!", "#fff0b0", .9); },
     freeze(e) { ring(e.x, e.y, "#c9f4ff", e.radius * 1.2, .5); burst(e.x, .4, e.y, "#d9f8ff", 34, { glow: true, speed: 4, life: .7 }); },
     splat(e) { ring(e.x, e.y, "#8fe06a", e.radius * 1.2, .45); burst(e.x, .3, e.y, "#6cc24a", 34, { speed: 4, size: .15 }); },
     puff(e) { burst(e.x, .6, e.y, "#c9f1ea", 24, { glow: true, up: 2 }); ring(e.x, e.y, "#c9f1ea", 1.6); },
@@ -280,7 +280,7 @@ machine(e) {
     stroke(e) { ring(e.x, e.y, "#cfeff7", 1, .7); burst(e.x + e.fx * .5, -.3, e.y + e.fy * .5, "#e2f8ff", 6, { up: 2.6, speed: 1.1, size: .07, low: -.45 }); },
     gasp(e) { burst(e.x, -.2, e.y, "#9fdcf2", 12, { up: 2, speed: .8, size: .1, low: -.4 }); say(e.x, e.y, "Out of breath!", "#ffb0a0", 1.1, .8); shake = Math.max(shake, .1); },
     word(e) { say(e.x, e.y, e.text, e.color); },
-    warn(e) { ring(e.x, e.y, "#ffe27a", 1.2, 1.2); }, cast(e) { ring(e.x, e.y, "#e8fbff", .7, .5); burst(e.x, -.3, e.y, "#d4f3ff", 5, { up: 2, size: .06, low: -.45 }); },
+    warn(e) { if (!e.r) ring(e.x, e.y, "#ffe27a", 1.2, 1.2); }, peck(e) { const u = people[e.who]?.userData; if (u) u.peck = { x: e.x, y: e.y, t: .4 }; burst(e.x, .7, e.y, "#d9303a", 5, { size: .06 }); }, merchant() { const at = shopSpot(S); if (at) ring(at.x, at.y, "#ffd23d", 4, 1); }, cast(e) { ring(e.x, e.y, "#e8fbff", .7, .5); burst(e.x, -.3, e.y, "#d4f3ff", 5, { up: 2, size: .06, low: -.45 }); },
     strike(e) { land.flash(); let x = e.x, y = e.y; for (let i = 0; i < 26; i++) { x = mix(x, e.x, .3) + (Math.random() - .5) * .45; y = mix(y, e.y, .3) + (Math.random() - .5) * .25; for (let k = 0; k < 2; k++) bits.push({ x, y: .1 + i * .28 + k * .14, z: y, vx: 0, vz: 0, vy: 0, size: .13, color: "#dfeaff", glow: true, low: 0, life: .22, max: .22, r: 0 }); } ring(e.x, e.y, "#ffffff", 1.6, .4); burst(e.x, .2, e.y, "#ffe27a", 18, { glow: true, speed: 4 }); shake = Math.max(shake, .25); },
     whale(e) { ring(e.x, e.y, "#e8fbff", 5, 1); burst(e.x, 0, e.y, "#e8f8ff", 50, { up: 8, speed: 3, size: .14, low: -.45, life: 1.1 }); },
     opened(e) { burst(e.x, .5, e.y, "#ffe27a", e.big ? 40 : 20, { glow: true, up: 4 }); ring(e.x, e.y, "#ffe27a", e.big ? 4 : 1.8, .6); if (e.big) shake = Math.max(shake, .3); },
@@ -351,7 +351,7 @@ machine(e) {
       if (b.type === "fishSlapper") { u.spin = reach(u.spin || .6, b.fire > 0 ? 26 : .6, 7, dt); u.head.rotation.y += dt * u.spin; }
       else if (b.type === "sprinkler") u.head.rotation.y += dt * (S.day ? .4 : 9);
       else if (b.type === "repairCrab") { u.head.rotation.y = Math.sin(time * .7 + b.x) * .9; u.head.position.y = .14 + Math.abs(Math.sin(time * 4)) * .04; }
-      else if (b.type === "magnet") u.head.rotation.y += dt * .8;
+      else if (b.type === "beehive") u.head.rotation.y += dt * (b.fire > 0 ? 9 : 1.6);
       else if (b.type === "mousetrap") u.head.rotation.x = reach(u.head.rotation.x, b.fire > 0 || b.cd > 0 && b.cd < 4.9 ? Math.PI : 0, b.fire > 0 ? 40 : 3, dt);
       else if (b.type === "glove") { u.angle = turn(u.angle || 0, b.angle || 0, 20, dt); u.head.rotation.y = u.angle; u.head.position.set(Math.sin(u.angle) * act * .75, .62, Math.cos(u.angle) * act * .75); }
       else if (b.type === "helm") { const s = S.sea, busy = S.players.some((p) => p.steer); u.spin = (u.spin || 0) + (s ? s.w * 3.2 : 0) * dt; if (!busy) u.spin = reach(u.spin % (Math.PI / 4), 0, 3, dt); u.head.rotation.z = -u.spin + (busy ? Math.sin(time * 2) * .04 : 0); }
@@ -367,8 +367,8 @@ machine(e) {
   }
   const ball = new T.SphereGeometry(1, 20, 14).scale(.75, .75, .75).translate(0, .5, 0), bubbleSkin = new T.MeshStandardMaterial({ color: "#aee9ff", transparent: true, opacity: .33, roughness: .05, metalness: .1, depthWrite: false });
   function updateMob(v, m, dt) {
-    const u = v.userData, t = MONSTERS[m.type], swim = !t.fly && wet(m), lift = S.sea ? land.ground(m.x, m.y) || 0 : 0;
-    u.low = reach(u.low ?? -.5, swim ? -.42 * Math.min(1.2, m.size) - .1 : 0, 9, dt);
+    const u = v.userData, t = MONSTERS[m.type], swim = !t.fly && !t.boat && wet(m), lift = S.sea ? land.ground(m.x, m.y) || 0 : 0;
+    u.low = reach(u.low ?? -.5, t.boat ? -.34 : t.water ? -.3 : swim ? -.42 * Math.min(1.2, m.size) - .1 : 0, 9, dt);
     u.angle = turn(u.angle ?? m.angle, m.angle, 10, dt);
     const lunge = m.bite > 0 ? Math.sin(m.bite / .25 * Math.PI) : 0, bob = t.fly ? Math.sin(m.t * 3) * .12 : Math.abs(Math.sin(m.t * 7)) * .035;
     v.position.set(m.x + Math.sin(u.angle) * lunge * .18, u.low + lift + m.z + bob, m.y + Math.cos(u.angle) * lunge * .18);
@@ -380,6 +380,7 @@ machine(e) {
     const skin = m.hit > .06 ? "flash" : m.stone > 0 ? "stone" : m.ice > 0 ? "ice" : "";
     if (u.skin !== skin) { u.skin = skin; v.traverse((o) => { if (o.isMesh) { o.userData.mat ||= o.material; o.material = skin ? basics()[skin] : o.userData.mat; } }); }
     if (m.bubble > 0 !== !!u.bubble) { if (u.bubble) { u.bubble.removeFromParent(); u.bubble = null; burst(m.x, .6 + m.z, m.y, "#bfeeff", 10, { glow: true, size: .06 }); } else v.add(u.bubble = new T.Mesh(ball, bubbleSkin)); }
+    if (m.cast) { v.rotation.z = Math.sin(time * 34) * .05; v.scale.y *= .9; } // winding up for a big one
     if (m.slip > 0) v.rotation.z = Math.sin(time * 20) * .7;
     if (m.burnFor > 0 && Math.random() < dt * 14) burst(m.x, .5 + m.z, m.y, "#ff8a2a", 1, { glow: true, up: 2, speed: .5 });
     if (t.boss || m.variant === "golden") if (Math.random() < dt * 8) burst(m.x, .6 * m.size, m.y, "#ffd23d", 1, { glow: true, up: 1.5, speed: m.size, size: .05 });
@@ -432,7 +433,8 @@ machine(e) {
 
   // The small friend that follows you, and the trail behind your feet.
   function company(player, p, dt) {
-    const u = player.userData, style = styles[p.id] || {};
+    const u = player.userData, style = styles[p.id] || {}, bird = p.wear.trinket === "shoulderParrot"; if (bird !== !!u.bird) { u.bird?.removeFromParent(); u.bird = null; if (bird) { u.bird = sculpt("pet parrot", PETS.parrot); u.bird.scale.setScalar(1.25); world.add(u.bird); } }
+    if (u.bird) { const k = u.peck; if (k && (k.t -= dt) <= 0) u.peck = null; const out = k ? Math.sin(Math.max(0, k.t) / .4 * Math.PI) : 0, sx = p.x + Math.cos(u.angle || 0) * .3, sy = p.y - Math.sin(u.angle || 0) * .3; u.bird.position.set(mix(sx, k?.x ?? sx, out), (p.swim ? .3 : .82) + (u.lift || 0) + Math.abs(Math.sin(time * 3)) * .03, mix(sy, k?.y ?? sy, out)); u.bird.rotation.y = u.angle || 0; u.bird.visible = !p.away; }
     if (style.pet && PETS[style.pet] && !u.pet) { u.pet = sculpt(`pet ${style.pet}`, PETS[style.pet]); u.pet.scale.setScalar(1.15); world.add(u.pet); Object.assign(u, { px: p.x - .8, py: p.y }); }
     if (u.pet) {
       const dx = p.x - u.px, dy = p.y - u.py, d = Math.hypot(dx, dy), fly = ["parrot", "ghostling"].includes(style.pet); if (d > 9) { u.px = p.x - .8; u.py = p.y; } else if (d > 1) { const k = Math.min(1, dt * 3.4) * (d - 1) / d; u.px += dx * k; u.py += dy * k; }
@@ -605,11 +607,12 @@ machine(e) {
   /* ---------- Pictures for the menus ---------- */
   let studio = null;
   const icons = new Map();
-  function icon(id) { // a small canvas with a picture of a block, item or piece of gear
-    if (icons.has(id)) return icons.get(id);
+  const large = new Map(); // the last few big pictures
+  function icon(id, px = 112) { // a small canvas with a picture of a block, item or piece of gear
+    if (px === 112 && icons.has(id)) return icons.get(id); if (px > 112 && large.has(`${id}@${px}`)) return large.get(`${id}@${px}`);
     if (!studio) {
       const c = document.createElement("canvas"), r = new T.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true });
-      r.setSize(112, 112, false); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
+      r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
       const s = new T.Scene(), cam = new T.OrthographicCamera(-.5, .5, .5, -.5, .1, 20), key = new T.DirectionalLight("#fff3dc", 3.4), rim = new T.DirectionalLight("#9fd0ff", 1.3);
       key.position.set(-2, 4, 3); rim.position.set(3, 2, -2); s.add(key, rim, new T.HemisphereLight("#dff1ff", "#7a6a5a", 1.3));
       s.environment = environment(r); s.environmentIntensity = .7;
@@ -625,10 +628,11 @@ machine(e) {
     model.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(cam.matrixWorldInverse); min.min(v); max.max(v); } });
     const half = Math.max(max.x - min.x, max.y - min.y) / 2 * 1.08, x = (min.x + max.x) / 2, y = (min.y + max.y) / 2;
     Object.assign(cam, { left: x - half, right: x + half, top: y + half, bottom: y - half }); cam.updateProjectionMatrix();
+    if (studio.px !== px) { studio.px = px; r.setSize(px, px, false); }
     r.render(s, cam); s.remove(holder);
-    const out = document.createElement("canvas"); out.width = out.height = 112;
+    const out = document.createElement("canvas"); out.width = out.height = px;
     out.getContext("2d").drawImage(c, 0, 0);
-    if (!look) icons.set(id, out);
+    if (px > 112) { large.set(`${id}@${px}`, out); if (large.size > 90) large.delete(large.keys().next().value); } else if (!look) icons.set(id, out);
     return out;
   }
 
@@ -637,15 +641,15 @@ machine(e) {
     icon, tileAt, project,
     // The spot on the ground under the mouse.
     pointAt(px, py) { ray.setFromCamera(new T.Vector2(px / width * 2 - 1, 1 - py / height * 2), camera); return ray.ray.intersectPlane(ground, spot) ? { x: spot.x, y: spot.z } : null; },
-    hasIcon: (id) => icons.has(id),
+    hasIcon: (id, px = 112) => px > 112 ? large.has(`${id}@${px}`) : icons.has(id),
     // me = which of the players is you; crew = the name, character and flag of everyone on board
     setGame(state, me = 0, crew = []) {
       S = state; P = S.players[me]; hour = -1; styles = S.players.map((p, i) => crew[i]?.style || {}); pull = 1; compass = null; hurtBlock = null; land.setGame(S);
       const deck = RAFTS[styles[0].raft]; basics().raft.color.set(deck?.[1] || "#ffffff").multiplyScalar(deck?.[2] || 1);
-      for (const o of [...people, ...flags]) { o.userData.dispose?.(); o.userData.pet?.removeFromParent(); world.remove(o); }
+      for (const o of [...people, ...flags]) { o.userData.bird?.removeFromParent(); o.userData.dispose?.(); o.userData.pet?.removeFromParent(); world.remove(o); }
       people = S.players.map((p, i) => { const o = makePlayer(p.look, styles[i]); o.scale.setScalar(1.12); o.rotation.order = "YXZ"; world.add(o); return o; });
       flags = S.players.map((p, i) => { const f = makeFlag(crew[i]?.flag, i ? 1 : -1, FLAGS[styles[i].flag]?.[1]); const row = [...S.floor.keys()].filter((k) => k.endsWith(`,${LOW}`)).map((k) => parseInt(k)); f.position.set(i ? Math.max(...row) + 1.08 : Math.min(...row) - .08, 0, LOW + .6); world.add(f); return f; });
-      words.length = bits.length = 0; for (const m of Object.values(views)) { for (const v of m.values()) world.remove(v); m.clear(); }
+      if (shopBoat) { world.remove(shopBoat); shopBoat = null; } words.length = bits.length = 0; for (const m of Object.values(views)) { for (const v of m.values()) world.remove(v); m.clear(); }
     },
     setScale(v) { scale = v; },
     setMenu(on) { menu = on; if (!on) focus.set(CENTER, 0, CENTER); },
@@ -658,7 +662,9 @@ machine(e) {
       sync(views.blocks, S.blocks.values(), (b) => makeBlock(b.type), (v, b) => updateBlock(v, b, dt));
       sync(views.mobs, S.mobs, (m) => lightShadow(makeMonster(m.type, m.variant)), (v, m) => updateMob(v, m, dt));
       sync(views.loot, S.loot, (l) => { const g = makeItem(l.item); g.scale.setScalar(.85); return g; }, (v, l) => { v.position.set(l.x, l.z + .06 + Math.sin(time * 3 + l.id) * .04 + (S.sea ? land.ground(l.x, l.y) ?? -.38 : 0), l.y); v.rotation.y = time * 1.4 + l.id; v.visible = l.life > 6 || Math.floor(time * 8) % 2 === 0; });
-      sync(views.shots, S.shots, (s) => makeShot(s.kind), (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.kind === "bolt" ? .06 + (S.sea && land.ground(s.x, s.y) || 0) : s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob && s.kind !== "bolt") v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
+      sync(views.shots, S.shots, (s) => { const g = makeShot(s.kind); if (s.kind === "slam") g.scale.set(s.r || 1, 1, s.r || 1); return g; }, (v, s) => { v.visible = !(s.wait > 0); v.position.set(s.x, s.kind === "bolt" || s.kind === "slam" ? .07 + (S.sea && land.ground(s.x, s.y) || 0) : s.lob ? .5 + Math.sin(Math.max(0, s.life) / .5 * Math.PI) * 1.6 : s.kind === "gull" ? 1.1 : .55, s.y); v.rotation.y = Math.atan2(s.vx, s.vy); if (s.lob && s.kind !== "bolt" && s.kind !== "slam") v.rotation.x = time * 9; if (s.kind === "gull") v.rotation.z = Math.sin(time * 25 + s.id) * .5; if (s.kind === "rocket" && Math.random() < dt * 40) burst(s.x, .55, s.y, "#c9c2b8", 1, { up: .4, speed: .3, size: .12, life: .4 }); });
+      const berth = shopSpot(S); if (berth) { if (!shopBoat) { shopBoat = makeShop(); world.add(shopBoat); shopBoat.userData.far = 9; } shopBoat.userData.far = reach(shopBoat.userData.far, 0, 1.6, dt); shopBoat.position.set(berth.x + shopBoat.userData.far, -.06 + Math.sin(time * 1.1) * .04, berth.y); shopBoat.rotation.z = Math.sin(time * .9) * .012; const g = shopBoat.userData.gus; g.rotation.y = turn(g.rotation.y, Math.atan2(P.x - berth.x, P.y - berth.y - .3), 5, dt); g.position.y = .05 + Math.abs(Math.sin(time * 1.8)) * .02; }
+      else if (shopBoat) { shopBoat.userData.far += dt * 4; shopBoat.position.x += dt * 4; if (shopBoat.userData.far > 12) { world.remove(shopBoat); shopBoat = null; } }
       tilt = reach(tilt, (S.sea?.w || 0) * Math.min(1, S.sea?.v / 4 || 0) * .055, 3, dt); dip = reach(dip, -Math.min(.03, (S.sea?.v || 0) * .004), 2, dt); // it leans over in a bend, and lifts its nose
       world.rotation.z = Math.sin(time * .8) * .0035 + tilt; world.rotation.x = Math.sin(time * .63) * .003 - dip; world.position.y = CENTER * (world.rotation.x - world.rotation.z);
       showBuild(build); updateBits(dt); updateSpots();

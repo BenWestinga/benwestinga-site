@@ -12,10 +12,10 @@ export function createAudio(settings) {
     noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     apply();
-    tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus);
+    tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus, flavour());
     nextAt = ctx.currentTime + .1; setInterval(schedule, 60);
   }
-  function apply() { if (!ctx) return; soundBus.gain.value = settings.sound ? .5 : 0; musicBus.gain.value = settings.music ? .5 : 0; }
+  function apply() { if (!ctx) return; soundBus.gain.value = settings.sound / 100 * .7; musicBus.gain.value = settings.music / 100 * .8; }
   function tone(freq, length, { type = "sine", to = freq, vol = .3, at = 0, bus = soundBus, attack = .005 } = {}) {
     const t = Math.max(at, ctx.currentTime), o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length);
@@ -91,18 +91,23 @@ machine: (e) => (({
   // The tune keeps playing: full in the menu and at night, calmer while you build.
   function schedule() {
     if (ctx.state !== "running" || !settings.music) { nextAt = ctx.currentTime + .1; return; }
+    if (beat >= music.length(playing)) { another(); return; } // the song is over: time for the next one
     if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + .05; // the tab was asleep
     while (nextAt < ctx.currentTime + .2) nextAt += music.step(playing, beat++, nextAt, mood !== "day");
   }
   // Which songs fit which moment. Every time you get another one than the last time.
-  const MOODS = { menu: ["duck"], day: ["horizon", "flag", "clock"], night: ["moon", "kraken"], boss: ["storm", "stand"], duel: ["shark", "neon"] }, before = {};
+  const MOODS = { menu: ["duck", "shanty", "calypso"], day: ["horizon", "flag", "clock", "shanty", "calypso", "harbor"], night: ["moon", "kraken", "wreckers", "drums", "lantern", "neon"], boss: ["storm", "stand", "rapids", "drums"], duel: ["shark", "neon", "rapids", "wreckers"] }, before = {};
   let playing = "duck";
+  // The same song never sounds quite the same: a bit higher or lower, faster or slower.
+  function flavour() { return { shift: Math.floor(Math.random() * 6) - 3, tempo: .95 + Math.random() * .1 }; }
+  // One you have not heard for the longest time comes first.
+  function another() { const heard = before[mood] ||= [], list = MOODS[mood], fresh = list.filter((id) => !heard.includes(id)), from = fresh.length ? fresh : list.filter((id) => id !== heard.at(-1)); playing = from[Math.floor(Math.random() * from.length)]; if (!fresh.length) heard.length = 0; heard.push(playing); restart(); }
   function restart() { // fade the old tune out and start at the beginning
     beat = 0;
     if (!ctx) return;
     const old = tuneBus; old.gain.setTargetAtTime(0, ctx.currentTime, .08); setTimeout(() => old.disconnect(), 3000);
-    tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus);
+    tuneBus = ctx.createGain(); tuneBus.connect(musicBus); music = createMusic(ctx, tuneBus, flavour());
     nextAt = ctx.currentTime + .12;
   }
-  return { start, apply, play, get playing() { return playing; }, mood(m) { if (m === mood) return; mood = m; const list = MOODS[m].filter((id) => MOODS[m].length < 2 || id !== before[m]); playing = before[m] = list[Math.floor(Math.random() * list.length)]; restart(); } };
+  return { start, apply, play, get playing() { return playing; }, mood(m) { if (m === mood) return; mood = m; another(); } };
 }

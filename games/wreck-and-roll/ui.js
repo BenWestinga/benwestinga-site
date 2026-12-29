@@ -15,16 +15,16 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
   let open = null, pageSign = "", sure = 0, free = false, tab = "blocks", chosen = null, station = null, cells = [], known = "";
   const waiting = [];
   // Pictures are drawn a few per frame, so big lists open instantly.
-  function pic(id) {
-    const c = el("canvas"); c.width = c.height = 112;
-    if (view.hasIcon(id)) c.getContext("2d").drawImage(view.icon(id), 0, 0); else waiting.push([c, id]);
+  function pic(id, px = 112) {
+    const c = el("canvas"); c.width = c.height = px;
+    if (view.hasIcon(id, px)) c.getContext("2d").drawImage(view.icon(id, px), 0, 0); else waiting.push([c, id, px]);
     return c;
   }
-  const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { watcher.unobserve(e.target); e.target.prepend(pic(e.target.dataset.id)); } }, { rootMargin: "250px" });
-  function lazy(c, id) { c.dataset.id = id; if (view.hasIcon(id)) c.prepend(pic(id)); else watcher.observe(c); }
+  const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { watcher.unobserve(e.target); e.target.prepend(pic(e.target.dataset.id, Number(e.target.dataset.px) || 112)); } }, { rootMargin: "250px" });
+  function lazy(c, id, px = 112) { c.dataset.id = id; c.dataset.px = px; if (view.hasIcon(id, px)) c.prepend(pic(id, px)); else watcher.observe(c); }
   function drawPictures(limit = 5) {
     const until = performance.now() + limit;
-    while (waiting.length && performance.now() < until) { const [c, id] = waiting.shift(); if (c.isConnected) c.getContext("2d").drawImage(view.icon(id), 0, 0); }
+    while (waiting.length && performance.now() < until) { const [c, id, px] = waiting.shift(); if (c.isConnected) c.getContext("2d").drawImage(view.icon(id, px), 0, 0); }
   }
   function costOf(cost) {
     const S = api.game(), box = el("div", "cost");
@@ -102,13 +102,13 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
     const S = api.game(), p = api.me(), box = el("div"); box.id = "detail";
     if (!chosen) { box.append(el("div", "what", tab === "items" ? "Click something to use it or put it in your hotbar." : "Click something to see what it does.")); return box; }
     const { id, recipe: r } = chosen, g = GEAR[id], what = el("div", "what"), stats = el("div", "stats"), buttons = el("div", "buttons"), n = S.items[id] || 0, text = textOf(id);
-    what.append(el("b", "", ITEMS[id].name)); if (ITEMS[id].blueprint) { const tag = el("i", "rarity", RARITY[ITEMS[id].blueprint][0]); tag.style.background = RARITY[ITEMS[id].blueprint][1]; what.append(tag); } if (text) what.append(el("div", "text", text));
+    what.append(el("b", "", ITEMS[id].name)); if (ITEMS[id].blueprint) { const tag = el("i", "rarity", `${RARITY[ITEMS[id].blueprint][0]} blueprint`); tag.style.background = RARITY[ITEMS[id].blueprint][1]; what.append(tag); } if (text) what.append(el("div", "text", text));
     stats.append(...facts(id, S.gear[id] || 1)); if (!g && n) stats.append(line("You have", n)); what.append(stats);
     if (r && !S.gear[id]) {
       what.append(costOf(r.cost));
       const times = Sim.affordable(S, r.cost), b = button(r.n > 1 ? `Make ${r.n}` : "Make", "", () => { api.act("craft", id, 1); render(); }); b.disabled = !times; buttons.append(b);
       if (times > 1 && !g) buttons.append(button(`Make ${times * r.n}`, "blue", () => { api.act("craft", id, times); render(); }));
-      if (n && BLOCKS[id] && S.day) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
+      if (n && BLOCKS[id]) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
     } else if (g && S.gear[id]) {
       const up = Sim.gearUpCost(S, id);
       if (up) what.append(costOf(up));
@@ -116,10 +116,10 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
       if (up) { const b = button("Upgrade", "gold", () => { api.act("upgradeGear", id); render(); }); b.disabled = !Sim.canPay(S, up); buttons.append(b); }
     } else if (n && Sim.fitsBar(id)) {
       buttons.append(barButton(id));
-      if (BLOCKS[id] && S.day) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
+      if (BLOCKS[id]) buttons.append(button("Build", "gold", () => { api.act("hold", id); close(); }));
       if (ITEMS[id].heal && p.bar.includes(id)) buttons.append(button("Eat", "", () => { api.act("use", id); render(); }));
     }
-    box.append(pic(id), what, buttons);
+    box.append(pic(id, 224), what, buttons);
     return box;
   }
 
@@ -137,7 +137,7 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
     }
     if (Sim.defOf(b).safe) box.append(el("p", "", `Stand close and press ${api.key("act")} to sail.`)); else if (up) add(`Upgrade to level ${b.lvl + 1}`, "gold", up, () => { api.act("upgrade", ...here); render(); }); else box.append(el("div", "", "Highest level"));
     if (fix) add("Repair", "blue", fix, () => { api.act("repair", ...here); render(); });
-    if (S.day) add("Move", "blue", null, () => { close(); api.move(b); });
+    add("Move", "blue", null, () => { close(); api.move(b); });
     // Something you worked on needs a second click, so you never lose it by accident.
     const worth = b.lvl > 1 || b.crop || Sim.defOf(b).station;
     if (!Sim.defOf(b).safe) add(worth && sure === b.id ? "Yes, take it away" : "Take away", "red", null, () => { if (worth && sure !== b.id) { sure = b.id; audio.play("click"); return render(); } sure = 0; api.act("remove", ...here); close(); });
@@ -188,6 +188,18 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
     if ($("detail")) $("detail").replaceWith(detail());
   }
   const S0 = () => api.game();
+  // The merchant: what he has today, with big pictures.
+  const starsOf = (n) => n ? ` ${"★".repeat(n)}${"☆".repeat(3 - n)}` : "";
+  function shop() {
+    page("Salty Gus", "coin", () => {
+      const S = S0(), have = S.items.coin || 0; if (!S.shop) return [el("p", "said", "The sun goes down. See you in three nights!")];
+      return [el("p", "said", "Ahoy! Things you cannot make yourself. I leave when it gets dark."), el("div", "purse", pic("coin"), el("b", "", String(have)), have === 1 ? "coin" : "coins"),
+        ...S.shop.map((w, i) => {
+          const own = GEAR[w.id] && S.gear[w.id], b = button("", w.left && have >= w.price && !own ? "gold" : "", () => { api.act("buy", i); render(); }); b.append(...(own ? ["You have it"] : w.left ? [pic("coin"), String(w.price)] : ["Sold out"])); b.disabled = !w.left || own || have < w.price;
+          return el("div", "ware", pic(w.id, 224), el("div", "", el("b", "", `${ITEMS[w.id].name}${w.n > 1 ? ` x${w.n}` : ""}`), el("p", "", textOf(w.id)), el("div", "stats", ...facts(w.id))), b);
+        })];
+    }, () => JSON.stringify([S0().shop, S0().items.coin, Object.keys(S0().gear).length]));
+  }
   // A panel with its own contents. sign: changes when it must be drawn again.
   function page(title, picture, make, sign, cls = "") { free = false; station = chosen = null; open = { title, picture, make, sign, cls }; $("panel").hidden = false; document.body.classList.toggle("bag-open", !cls); audio.play("click"); render(); }
   function show(what) { // "bag", "free" or a placed block
@@ -225,15 +237,16 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
     const secs = Math.ceil(S.left), info = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}${S.sea ? S.sea.night !== "calm" ? ` · ${NIGHTS[S.sea.night].name}` : "" : ""}`; setText($("time"), info);
     const left = S.left / S.long, gone = Math.max(0, Math.min(1, 1 - left)); set("#clock i", left);
     $("orb").style.transform = `translate(${gone * 58}px, ${-Math.sin((.08 + gone * .84) * Math.PI) * 17}px)`; $("sky").dataset.part = !S.day ? "night" : gone < .2 && S.night ? "morning" : gone > .75 ? "evening" : "day";
+    const money = $("coins"), purse = !S.sea && (S.items.coin || 0); money.hidden = S.sea || S.mode === "versus" && !purse; if (money.lastChild.textContent !== String(purse)) { money.lastChild.textContent = purse; money.classList.remove("bump"); void money.offsetWidth; money.classList.add("bump"); }
     const team = S.players.filter((q) => !q.away), waitingFor = team.find((q) => !q.ready);
-    $("ready").hidden = !S.day || S.over || p.down || quiet || p.steer; $("ready").classList.toggle("gold", !p.ready);
+    $("ready").hidden = !S.day || S.over || p.down || quiet || p.steer || S.mode === "tournament"; $("ready").classList.toggle("gold", !p.ready);
     setText($("ready"), p.ready && waitingFor ? `Waiting for ${waitingFor.name || "your friend"}…` : `Start the night${touch ? "" : ` (${api.key("ready")})`}`);
     if (S.sea) { const [head, text] = api.sea().tracker(S); $("goal").hidden = p.down; setText($("goal").firstElementChild, head); setText($("goal").lastElementChild, text); }
     else { $("goal").hidden = S.goal >= GOALS.length || p.down; setText($("goal").firstElementChild, "Next"); if (S.goal < GOALS.length) setText($("goal").lastElementChild, GOALS[S.goal][1]); }
     $("mini").hidden = !S.sea; if (S.sea && tick % 12 === 0) { api.sea().mini($("minimap"), S); setText($("zone"), LEVELS[S.sea.level].name); } tick++;
     $("asleep").hidden = !p.down || S.over;
     const boss = S.mobs.find((m) => MONSTERS[m.type].boss); $("boss").hidden = !boss;
-    if (boss) { setText(document.querySelector("#boss b"), boss.name); set("#boss i", boss.hp / boss.max); }
+    if (boss) { setText(document.querySelector("#boss b"), boss.name + starsOf(({ easy: 1, medium: 2, hard: 3 })[boss.tier] || 0)); set("#boss i", boss.hp / boss.max); }
     hotbar(S, p);
     const inHand = Sim.held(p) || p.wear.weapon; if (inHand !== shownWeapon || !$("punch").firstChild) { shownWeapon = inHand; $("punch").replaceChildren(shownWeapon ? pic(shownWeapon) : "PUNCH"); }
     const buffs = Object.values(p.buffs), bar = $("buffs"), sign = buffs.map((b) => b.food).join(); if (bar.dataset.sign !== sign) { bar.dataset.sign = sign; bar.replaceChildren(...buffs.map((b) => el("span", "", pic(b.food)))); }
@@ -280,5 +293,6 @@ export function createUi(view, audio, api) { // api: game(), me(), act(name, ...
   }
   function labels() { document.querySelector("#bag em").textContent = api.key("bag"); $("map").textContent = document.body.classList.contains("touch") ? "Map" : `Map (${api.key("map")})`; }
   const closeModal = () => { $("modal").hidden = true; $("modal").replaceChildren(); };
-  return { labels, page, costOf, show, close, hud, feed, card, notice, banner, levelUp, modal, closeModal, pic, el, button, lazy, assignable, facts, textOf, drawPictures, isOpen: () => open, render };
+  if (!$("coins").firstChild) $("coins").append(pic("coin"), el("b", "", "0"));
+  return { labels, shop, page, costOf, show, close, hud, feed, card, notice, banner, levelUp, modal, closeModal, pic, el, button, lazy, assignable, facts, textOf, drawPictures, isOpen: () => open, render };
 }

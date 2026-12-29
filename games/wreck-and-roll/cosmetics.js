@@ -4,29 +4,29 @@ export const OUTFITS = {
   captain: { name: "Captain's coat", shirt: "#26305a", pants: "#e8e4dc", trim: "#e0ab35", shine: "metal", cape: "#1c2445" },
   marsh: { name: "Swamp cloak", shirt: "#4d6a2c", pants: "#3a3224", trim: "#b6d957", cape: "#38501f" },
   frost: { name: "Frost armor", shirt: "#bfe6f2", pants: "#5a87a8", trim: "#ffffff", shine: "wet", cape: "#8fcbe4" },
-  molten: { name: "Molten plate", shirt: "#2f211f", pants: "#241a18", trim: "#ff7a2a", shine: "glow", cape: "#7a1f12" },
-  ghostly: { name: "Ghost robe", shirt: "#9fd8d0", pants: "#6fa9a8", trim: "#dffcf5", shine: "glow", cape: "#bfeee6" },
+  molten: { name: "Blacksmith's leathers", shirt: "#4a3226", pants: "#2c2320", trim: "#b98a4a", shine: "metal", cape: "#5a2a1c" },
+  ghostly: { name: "Old sailcloth", shirt: "#d8d0bc", pants: "#8a8474", trim: "#6a6252", cape: "#c9c0a8" },
   royal: { name: "Royal robe", shirt: "#7a1f3a", pants: "#3a1224", trim: "#ffd24a", shine: "metal", cape: "#c21f3a" },
-  abyss: { name: "Abyss suit", shirt: "#1a1438", pants: "#120e28", trim: "#9a7aff", shine: "glow", cape: "#2a1f5a" },
+  abyss: { name: "Deep sea suit", shirt: "#2f3a44", pants: "#20282f", trim: "#c98a3a", shine: "metal", cape: "#26303a" },
 };
 export const HATS = { "Diver helmet": 1, "Horned helmet": 1, "Tide crown": 1, "Storm cloud": 1, "Golden duck": 1, "Halo of the deep": 1 };
-export const SKINS = { // colours for the weapon in your hand
-  golden: { name: "Golden weapons", color: "#ffd873", glow: "#5a3a00", power: .5 }, frozen: { name: "Frozen weapons", color: "#bfeeff", glow: "#2f8fb8", power: .8 },
-  burning: { name: "Burning weapons", color: "#ff9a6a", glow: "#ff3a00", power: .8 }, toxic: { name: "Toxic weapons", color: "#c4f28a", glow: "#3f8a10", power: .8 },
-  abyssal: { name: "Weapons of the Abyss", color: "#a58aff", glow: "#5a20ff", power: 1 },
+export const SKINS = { // the finish of the weapon in your hand
+  golden: { name: "Polished brass", color: "#e8c890", glow: "#000000", power: 0 }, frozen: { name: "Brushed steel", color: "#d5dde2", glow: "#000000", power: 0 },
+  burning: { name: "Blackened iron", color: "#6a6664", glow: "#000000", power: 0 }, toxic: { name: "Weathered copper", color: "#a8c4b0", glow: "#000000", power: 0 },
+  abyssal: { name: "Dark walnut", color: "#8a6a52", glow: "#000000", power: 0 },
 };
 export const COLORS = { sea: ["Sea blue name", "#6fe0ff"], mint: ["Mint name", "#8dffb0"], gold: ["Golden name", "#ffd23d"], crimson: ["Crimson name", "#ff6a6a"], violet: ["Violet name", "#c79aff"], ember: ["Ember name", "#ff9a45"] };
 export const FRAMES = { wood: "Driftwood frame", coral: "Coral frame", frost: "Frost frame", gold: "Golden frame", storm: "Storm frame", fire: "Burning frame", abyss: "Abyss frame", lantern: "Lantern frame" }; // drawn in style.css
 export const TITLES = {
   castaway: "Castaway", carpenter: "Raft Builder", cook: "Ship's Cook", explorer: "Explorer", hunter: "Monster Hunter", unbroken: "The Unbroken", eternal: "Eternal Survivor", stormbreaker: "Stormbreaker", oceanMaster: "Ocean Master",
-  collector: "Blueprint Collector", abyssKing: "King of the Abyss", lastMan: "Last Man Standing", forgotten: "The Forgotten", duelist: "Duelist", friend: "Good Company", secretive: "Keeper of Secrets", squeak: "Friend of the Duck", legend: "Living Legend",
+  collector: "Blueprint Collector", abyssKing: "King of the Abyss", lastMan: "Last Man Standing", forgotten: "The Forgotten", duelist: "Duelist", friend: "Good Company", secretive: "Keeper of Secrets", squeak: "Friend of the Duck", legend: "Living Legend", archivist: "Archivist", champion: "Champion", survivor8: "Last One Floating", trader: "Good Customer",
 };
 export const BADGES = { crab: ["Crab badge", "mob:crab:golden"], wall: ["Wall badge", "wallStone"], soup: ["Soup badge", "tomatoSoup"], compass: ["Compass badge", "starCompass"], bomb: ["Bomb badge", "bomb"], coin: ["Coin badge", "luckyCoin"], skull: ["Pirate badge", "angryMask"], heart: ["Heart badge", "heartNecklace"], star: ["Star badge", "star"], duck: ["Duck badge", "duck"], crown: ["Crown badge", "mob:kingCrab:normal"], eye: ["Eye badge", "krakenEye"] };
-export const SAILS = { crimson: ["Crimson sail", "#c22f3a"], black: ["Black sail", "#23202a"], gold: ["Golden sail", "#f0c040"], mint: ["Marsh sail", "#8fcf6a"], violet: ["Sail of the Abyss", "#6a4ad0"] };
-export const RAFTS = { dark: ["Tarred planks", "#8a7468"], pale: ["Bleached planks", "#ffffff", 1.45], red: ["Mahogany planks", "#e08a6a"], gold: ["Gilded planks", "#ffd070", 1.25], abyss: ["Planks from the deep", "#8f86ff"] };
-export const LIGHTS = { blue: ["Blue light", "#7fb8ff"], green: ["Green light", "#9dff8a"], pink: ["Pink light", "#ff9ad0"], violet: ["Violet light", "#b58aff"] };
-export const TRAILS = { bubbles: ["Bubble trail", "#bfeeff"], embers: ["Ember trail", "#ff8a2a"], snow: ["Snow trail", "#f4fbff"], stars: ["Star trail", "#ffe27a"], ink: ["Ink trail", "#7a5aff"] };
-export const FLAGS = { silver: ["Silver flag border", "#c8d0d8"], gold: ["Golden flag border", "#ffc72e"], storm: ["Storm flag border", "#6fb8ff"], abyss: ["Abyss flag border", "#9a6aff"] };
+export const SAILS = { crimson: ["Madder red sail", "#9a4038"], black: ["Tarred sail", "#38343a"], gold: ["Ochre sail", "#c9a050"], mint: ["Moss green sail", "#7a8a62"], violet: ["Indigo sail", "#46527a"] };
+export const RAFTS = { dark: ["Tarred planks", "#8a7468"], pale: ["Bleached planks", "#ffffff", 1.45], red: ["Mahogany planks", "#e08a6a"], gold: ["Honey pine planks", "#ffd8a0", 1.2], abyss: ["Ebony planks", "#6f6560"] };
+export const LIGHTS = { blue: ["Moonlight", "#c4d4ee"], green: ["Candlelight", "#ffc070"], pink: ["Sunset light", "#ff9a68"], violet: ["Paper lantern light", "#ffd8a8"] };
+export const TRAILS = { bubbles: ["Water drops", "#bfe4ee"], embers: ["Sparks", "#ff9a4a"], snow: ["Snow", "#f4fbff"], stars: ["Sand", "#e0cc9a"], ink: ["Leaves", "#6f9a4a"] };
+export const FLAGS = { silver: ["Silver rope flag border", "#c8d0d8"], gold: ["Gold rope flag border", "#d8b04a"], storm: ["Navy flag border", "#3f5f86"], abyss: ["Dark leather flag border", "#4a3a30"] };
 export const FRIENDS = { crablet: "Crablet", duckling: "Duckling", parrot: "Parrot", turtlet: "Little turtle", robot: "Scrap robot", ghostling: "Ghostling" };
 export const TROPHIES = { kingCrab: "King Crab", tideKing: "Old Pincer", captain: "Ghost Captain", fogCaptain: "Captain Hollow", foreman: "The Foreman", bogMother: "Bog Mother", frostKing: "Frost King", magmaTitan: "Magma Titan", colossus: "Coral Colossus", kraken: "Kraken", duckKing: "The Rubber King", leviathan: "Leviathan", deepOne: "The Deep One", forgotten: "The Forgotten" };
 

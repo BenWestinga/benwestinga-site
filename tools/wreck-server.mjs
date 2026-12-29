@@ -138,11 +138,11 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
     },
     // A game starts. with: the number of the game of the friend you join; what happened there before you came does not count for you.
     async "POST run"(body, request, ip) {
-      limit(ip, "run", 30, 60000); const [a, , id] = whoIs(request); if (!["endless", "campaign"].includes(body.mode)) throw new Problem(400, "Unknown game");
+      limit(ip, "run", 30, 60000); const [a, , id] = whoIs(request); if (!["endless", "campaign", "tournament"].includes(body.mode)) throw new Problem(400, "Unknown game");
       const now = Date.now(), friend = friendOf(id), theirs = friend && typeof body.with === "string" && Object.hasOwn(friend.runs, body.with) ? friend.runs[body.with] : null;
       const base = theirs?.mode === body.mode ? { time: theirs.time + theirs.base.time, nights: theirs.nights || 0, tally: Object.fromEntries(Object.entries(theirs.tally).map(([k, v]) => [k, v + (theirs.base.tally[k] || 0)])) } : { time: 0, nights: 0, tally: {} };
       const run = randomBytes(8).toString("hex"); a.runs[run] = { mode: body.mode, coop: !!friend, at: now, last: now, time: 0, tally: {}, base }; a.p.games++;
-      for (const mode of ["endless", "campaign"]) { const old = Object.keys(a.runs).filter((k) => a.runs[k].mode === mode).sort((x, y) => a.runs[x].last - a.runs[y].last); while (old.length > MAX_RUNS) delete a.runs[old.shift()]; }
+      for (const mode of ["endless", "campaign", "tournament"]) { const old = Object.keys(a.runs).filter((k) => a.runs[k].mode === mode).sort((x, y) => a.runs[x].last - a.runs[y].last); while (old.length > MAX_RUNS) delete a.runs[old.shift()]; }
       await save(); return { run };
     },
     async "POST report"(body, request, ip) {
@@ -261,8 +261,26 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
       c.tell({ t: "back", peer: !!other(c) }); other(c)?.tell({ t: "here" });
     },
     hello(c, m) { c.account = accountOf(m.token); },
-    leave(c) { leave(c, true); },
+    leave(c) { leave(c, true); leaveCup(c); },
+    // A tournament: up to eight players. The first one waits at most 45 seconds; the browsers fill the empty places with bots.
+    cup(c, m) {
+      if (c.room || c.cup) return; const me = person(m.me, c);
+      if (!waitingCup) { cups.add(waitingCup = { seats: [], people: [], at: Date.now() + 45000, begun: false }); }
+      const q = waitingCup; q.seats.push(c); q.people.push(me); c.cup = q; if (q.seats.length === 8) q.at = Math.min(q.at, Date.now() + 5000); tellCup(q);
+    },
+    cupgo(c) { const q = c.cup; if (q && !q.begun && q.seats[0] === c) startCup(q); },
+    cupv(c, m) { toCup(c, { t: "cupv", hp: Math.max(0, Math.min(1, Number(m.hp) || 0)), night: Math.max(0, Math.min(999, Number(m.night) || 0)), over: m.over === true }); },
+    cupsend(c, m) { const now = Date.now(); if (!Number.isInteger(m.to) || m.to < 0 || m.to > 7 || typeof m.mob !== "string" || !/^[a-zA-Z]{2,20}$/.test(m.mob) || now - (c.sent || 0) < 1500) return; c.sent = now; toCup(c, { t: "cupsend", to: m.to, mob: m.mob }); },
   };
+  let waitingCup = null; const cups = new Set();
+  const tellCup = (q) => q.seats.forEach((c, i) => c?.tell({ t: "cup", people: q.people, seat: i, secs: Math.max(0, Math.ceil((q.at - Date.now()) / 1000)) }));
+  function startCup(q) { q.begun = true; if (waitingCup === q) waitingCup = null; const seed = randomBytes(4).readUInt32BE() >>> 1; q.seats.forEach((c, i) => c?.tell({ t: "cupstart", people: q.people, seat: i, seed })); }
+  function toCup(c, m) { const q = c.cup; if (!q?.begun) return; const seat = q.seats.indexOf(c); for (const o of q.seats) if (o && o !== c) o.tell({ ...m, ...(m.t === "cupsend" ? { from: seat } : { seat }) }); }
+  function leaveCup(c) {
+    const q = c.cup; if (!q) return; c.cup = null; const i = q.seats.indexOf(c); if (i < 0) return;
+    if (q.begun) { q.seats[i] = null; for (const o of q.seats) o?.tell({ t: "cupleft", seat: i }); } else { q.seats.splice(i, 1); q.people.splice(i, 1); tellCup(q); }
+    if (!q.seats.some(Boolean)) { cups.delete(q); if (waitingCup === q) waitingCup = null; }
+  }
   function leave(c, forGood) {
     const room = c.room; if (!room) return;
     c.room = null;
@@ -321,7 +339,7 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
         if (socket.destroyed) return;
       }
     });
-    socket.on("close", () => { sockets.delete(c); leave(c, false); });
+    socket.on("close", () => { sockets.delete(c); leave(c, false); leaveCup(c); });
   }
   const pulse = setInterval(() => {
     const now = Date.now();
@@ -335,7 +353,8 @@ export async function createWreckServer({ dir = process.env.WRECK_DATA || join(h
       if (room.seats.some((s) => s?.socket)) room.empty = 0; else if (!room.empty) room.empty = now; else if (now - room.empty > 60000) rooms.delete(code);
     }
   }, 4000);
+  const cupClock = setInterval(() => { if (waitingCup) { if (Date.now() >= waitingCup.at) startCup(waitingCup); else tellCup(waitingCup); } }, 1000); cupClock.unref();
   const refill = setInterval(() => { for (const c of sockets) c.budget = 300; }, 1000);
   pulse.unref(); refill.unref();
-  return { handle, upgrade, dir, info: () => ({ rooms: rooms.size, sockets: sockets.size }), async stop() { clearInterval(pulse); clearInterval(refill); for (const c of sockets) c.kill(); await saving.catch(() => {}); } };
+  return { handle, upgrade, dir, info: () => ({ rooms: rooms.size, sockets: sockets.size }), async stop() { clearInterval(pulse); clearInterval(refill); clearInterval(cupClock); for (const c of sockets) c.kill(); await saving.catch(() => {}); } };
 }

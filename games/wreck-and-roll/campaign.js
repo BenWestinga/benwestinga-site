@@ -71,6 +71,7 @@ export function travel(S, p, id, again) {
 export function enter(S, id, again = false) {
   const s = S.sea, l = LEVELS[id], p = l.place, r = p ? p.r * 1.25 : 0, half = Math.max(...[...S.floor.keys()].map((k) => { const [x, y] = k.split(","); return Math.max(Math.abs(+x + .5 - CENTER), Math.abs(+y + .5 - CENTER)); })) + .5, before = s.clear[id];
   if (s.level && s.spent > 45) newTrip(S); // hopping to and fro does not make your plants grow
+  if (s.level) for (const q of alive(S)) q.hp = q.stats.max; // a quiet trip: everybody arrives rested
   Object.assign(s, { level: id, zone: l.zone, a: 0, v: 0, w: 0, vx: 0, vy: 0, fight: null, event: null, stranger: null, merchant: null, survived: 0, lowest: 1, spent: 0, again, awake: {}, told: "", lost: 0, tick: 0, room: p ? r + half * 2 + 11 : half + 9, x: l.x - CENTER, y: l.y + (p ? r + half + 6 : 0) - CENTER });
   S.mobs = []; S.shots = []; S.loot = S.loot.filter((o) => S.floor.has(key(o.x, o.y))); S.day = true; S.boss = null;
   S.long = 100; S.left = l.night ? l.long || 60 : 45 + (l.x * 7 + l.y * 3) % 45; if (l.night) S.long = S.left;

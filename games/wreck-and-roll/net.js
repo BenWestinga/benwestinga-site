@@ -22,7 +22,7 @@ export async function signOut() { try { await ask("logout", {}); } catch { /* fo
 
 // One room with two seats. on: room, peer, gone, here, left, lost, back, closed, error, progress, message
 export function connect(on) {
-  let socket, seat = null, over = false, lostAt = 0, timer;
+  let socket, seat = null, joined = false, over = false, lostAt = 0, timer;
   const call = (name, ...args) => on[name]?.(...args);
   function open(first) {
     socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${API}ws`);
@@ -30,6 +30,7 @@ export function connect(on) {
     socket.onmessage = ({ data }) => {
       if (data[0] === ">" || data[0] === "~") return call("message", JSON.parse(data.slice(1)));
       const m = JSON.parse(data);
+      if (m.t === "cup") seat = null, joined = true;
       if (m.t === "room") seat = { code: m.code, seat: m.seat, key: m.key };
       if (m.t === "back") lostAt = 0;
       if (m.t === "error" || m.t === "closed") close();
@@ -37,6 +38,7 @@ export function connect(on) {
     };
     socket.onclose = () => {
       if (over) return;
+      if (joined) { over = true; return call("closed"); } // a tournament does not wait for you
       if (!seat) { over = true; return call("error", { text: "The game server is not reachable" }); }
       if (!lostAt) { lostAt = Date.now(); call("lost"); }
       if (Date.now() - lostAt > 45000) { over = true; return call("closed"); }

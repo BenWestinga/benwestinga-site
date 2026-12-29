@@ -5,14 +5,16 @@ const MODES = {
     ["thing:mara", "Meet people", "They trade, tell stories and need your help."], ["ship:motor", "Improve your raft", "Ship parts take you to new seas."],
     ["mob:tideKing:normal", "Beat the big ones", "Every sea has a boss with something you need."], ["thing:chest", "Find secrets", "Some ways only open later, with fire or powder. Come back!"]]],
   endless: ["Endless", "cutlass", "One raft, and every night more monsters. How long can you stay above water?", [
-    ["campfire", "By day", "Make things and build. The days get longer."], ["mob:crab:normal", "By night", "Monsters come from the water. Pick up what they drop."],
-    ["egg", "Level up", "Pick one of three upgrades every time."], ["mob:kingCrab:normal", "Every 5 nights", "A boss visits you."]]],
+    ["campfire", "By day", "Make things and build. You can also build at night."], ["mob:crab:normal", "By night", "Monsters come from the water. Pick up what they drop."],
+    ["egg", "Level up", "Pick one of three upgrades every time."], ["mob:kingCrab:normal", "Every 3 nights", "A boss. The first ones are easy, later ones are not."], ["coin", "The merchant", "The morning after a boss he sells things you cannot make."]]],
   versus: ["1 against 1", "angryMask", "You both have your own raft, with the same monsters and the same luck. Whoever lasts longest wins.", [
     ["angryMask", "Same luck", "The same things fall from the same monsters."], ["clockPost", "No waiting", "The match goes on when you open the menu."], ["bomb", "No blueprints", "What you unlocked does not count here. Only what you do."]]],
+  tournament: ["Tournament", "trophy", "Eight players, eight rafts, everyone against everyone. Whoever is left at the end wins.", [
+    ["mob:shark:normal", "Hard nights", "Monsters get stronger much faster than in Endless."], ["mob:crab:golden", "Send trouble", "Beat 5 monsters and one more goes to somebody else. They do the same to you."], ["trophy", "Last one floating", "Sink and you are out. The first one out is last."], ["bomb", "Same start", "Blueprints do not count here. Empty places are for bots."]]],
 };
 const TIPS = {
   start: ["Walk over things to pick them up.", "You can swim for 3 seconds. After that it hurts more and more.", "A Crafting Table lets you make a lot more.", "Walls keep monsters busy while you hit them.", "Out of danger for 15 seconds? Then you slowly recover to 20 health.", "Food goes in your hotbar. Pick it and use it to eat."],
-  known: ["Every block can go to level 3. That is stronger than two blocks next to each other.", "Standing next to light you hit harder.", "A well-timed swing knocks arrows out of the air.", "Something in your way? Move it. It keeps its level.", "Fight at a door: monsters come one by one.", "A boss is slow to turn. Keep walking around it."],
+  known: ["Every block can go to level 3. That is stronger than two blocks next to each other.", "Standing next to light you hit harder.", "A well-timed swing knocks arrows out of the air.", "Something in your way? Move it. It keeps its level.", "Red circle on your raft? Walk out of it.", "The last 10 seconds of a night nothing new comes.", "Fight at a door: monsters come one by one.", "A boss is slow to turn. Keep walking around it."],
   campaign: ["People remember who helped them. Some of them pay well.", "Plants grow while you sail from island to island.", "Old writing is never there for nothing.", "On an island nobody hurries you. The clock only runs at night.", "Monsters on an island leave you alone, until you come too close.", "A raft cannot sail backwards. Slow down in time.", "Turning goes faster when you have some speed.", "Did you clear an island already? Sometimes something new has moved in.", "Every level has three stars.", "Thorns burn. Rocks do not like bombs."],
 };
 export function createLoading(ui, controls) {

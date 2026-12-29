@@ -2,20 +2,24 @@
 
 export const RULES = {
   size: 5,            // the raft starts as size x size planks
-  start: 15,          // quiet seconds before the first night
+  start: 30,          // quiet seconds before the first night
   breath: 3,          // seconds you can swim before it starts to hurt, a little more every time
   swimSpeed: .5,
   swimRange: 14,      // how far from the middle you can swim
   slots: 6,           // hotbar
   safeTime: 15,       // seconds without damage before you recover
   safeHp: 20,         // recovery stops at this much health
-  maxMonsters: 60,
+  quiet: 10,          // no new monsters in the last seconds of a night
   maxLevel: 5,        // for blocks, stations and gear
   buildRange: 5,
 };
 // Everything starts short and gets longer.
-export const nightLength = (n) => Math.min(120, 30 + 6 * (n - 1));
-export const dayLength = (n) => Math.min(90, 30 + 5 * (n - 1));
+export const nightLength = (n) => Math.min(95, 42 + 4 * (n - 1));
+export const dayLength = (n) => Math.min(120, 60 + 5 * (n - 1));
+// Few monsters at once, but each night they are stronger. After night 15 their health grows faster and faster.
+export const spawnPause = (n) => Math.max(1.7, 5 - n * .11);
+export const crowdSize = (n) => Math.min(20, 5 + Math.floor(n * .5));
+export const lateGrowth = (n) => n > 15 ? 1.045 ** (n - 15) : 1;
 
 /* ---------- Items ---------- */
 // kind: mat, food, seed, special, block, gear. night: the first night monsters drop it.
@@ -28,7 +32,7 @@ export const MATERIALS = {
   slime: { tex: "coral", metal: 0, rough: .2, color: "#6cc24a" },
   stone: { tex: "stone", metal: 0, rough: .85, color: "#85888c" },
   iron: { tex: "metal", metal: .85, rough: .5, color: "#9da2a8" },
-  gold: { tex: "metal", metal: 1, rough: .28, color: "#e9b52f" },
+  gold: { tex: "metal", metal: .55, rough: .32, color: "#f3bd36" },
   crystal: { tex: "ice", metal: .1, rough: .1, color: "#b06be8" },
   star: { tex: "metal", metal: 1, rough: .15, color: "#8fb4ff" },
 };
@@ -42,24 +46,27 @@ item("star", "Star Metal", "mat", "#8fb4ff", "ingot", { night: 14, odds: 7 });
 // Only found in the Campaign, each in its own part of the sea.
 const found = (id, name, color, shape, where) => item(id, name, "mat", color, shape, { night: 999, odds: 0, where });
 found("pearl", "Fog Pearl", "#dfe8f0", "gem", "Misty waters"); found("gearwheel", "Gear Wheel", "#b0793f", "ingot", "The Rust Yards"); found("spore", "Glow Spore", "#9be04a", "pile", "The Rot Marsh");
+item("coin", "Coin", "coin", "#f0bb30", "coin");
 found("frost", "Frost Shard", "#9fe3ff", "gem", "The Frozen Sea"); found("ember", "Ember", "#ff6a2a", "rock", "The Burning Isles"); found("ink", "Abyss Ink", "#4a3a9a", "pile", "The Abyss");
 
+// Raw food is hardly worth eating. Cooking it is what makes it good.
+item("honey", "Honey", "food", "#e8a020", "bowl", { heal: 10 });
 // heal = health when eaten. buff = [stat, multiplier, seconds]
-item("coconut", "Coconut", "food", "#6d4527", "ball", { heal: 15, night: 1, odds: 3 });
-item("fish", "Raw Fish", "food", "#7fa3b5", "fish", { heal: 10, night: 1, odds: 7 });
-item("egg", "Egg", "food", "#f3ead6", "egg", { heal: 14 });
-item("potato", "Potato", "food", "#b88c4f", "ball", { heal: 12 });
-item("carrot", "Carrot", "food", "#e8772a", "root", { heal: 14 });
-item("tomato", "Tomato", "food", "#d5352b", "ball", { heal: 16 });
-item("chili", "Chili", "food", "#c91f1f", "root", { heal: 5, buff: ["dmg", 1.2, 30] });
-item("pumpkin", "Pumpkin", "food", "#dc7a1f", "ball", { heal: 25 });
-item("grilledFish", "Grilled Fish", "food", "#a8703a", "fish", { heal: 30 });
-item("omelette", "Omelette", "food", "#f0c94a", "bowl", { heal: 40 });
-item("bakedPotato", "Baked Potato", "food", "#c99648", "ball", { heal: 35 });
-item("carrotCake", "Carrot Cake", "food", "#e0a060", "bowl", { heal: 35, buff: ["speed", 1.25, 45] });
-item("tomatoSoup", "Tomato Soup", "food", "#cf3c26", "bowl", { heal: 55 });
-item("chiliStew", "Chili Stew", "food", "#b32a18", "bowl", { heal: 45, buff: ["dmg", 1.4, 60] });
-item("pumpkinPie", "Pumpkin Pie", "food", "#d98a35", "bowl", { heal: 80, buff: ["armor", .75, 60] });
+item("coconut", "Coconut", "food", "#6d4527", "ball", { heal: 3, night: 1, odds: 3 });
+item("fish", "Raw Fish", "food", "#7fa3b5", "fish", { heal: 1, night: 1, odds: 7 });
+item("egg", "Egg", "food", "#f3ead6", "egg", { heal: 2 });
+item("potato", "Potato", "food", "#b88c4f", "ball", { heal: 1 });
+item("carrot", "Carrot", "food", "#e8772a", "root", { heal: 2 });
+item("tomato", "Tomato", "food", "#d5352b", "ball", { heal: 2 });
+item("chili", "Chili", "food", "#c91f1f", "root", { heal: 1, buff: ["dmg", 1.1, 20] });
+item("pumpkin", "Pumpkin", "food", "#dc7a1f", "ball", { heal: 3 });
+item("grilledFish", "Grilled Fish", "food", "#a8703a", "fish", { heal: 8 });
+item("omelette", "Omelette", "food", "#f0c94a", "bowl", { heal: 14 });
+item("bakedPotato", "Baked Potato", "food", "#c99648", "ball", { heal: 11 });
+item("carrotCake", "Carrot Cake", "food", "#e0a060", "bowl", { heal: 14, buff: ["speed", 1.25, 45] });
+item("tomatoSoup", "Tomato Soup", "food", "#cf3c26", "bowl", { heal: 20 });
+item("chiliStew", "Chili Stew", "food", "#b32a18", "bowl", { heal: 20, buff: ["dmg", 1.4, 60] });
+item("pumpkinPie", "Pumpkin Pie", "food", "#d98a35", "bowl", { heal: 34, buff: ["armor", .75, 60] });
 
 // Crops: planted in a Planter, ready after some mornings.
 export const CROPS = {
@@ -73,7 +80,7 @@ for (const [id, c] of Object.entries(CROPS)) item(`${id}Seed`, `${ITEMS[c.gives]
 
 /* ---------- Special items: use them from the hotbar ---------- */
 const special = (id, name, text, color, more) => item(id, name, "special", color, id, { text, ...more });
-special("bandage", "Bandage", "Heals 35 at once", "#f0e6d8", { heals: 35 });
+special("bandage", "Bandage", "Heals 18 at once", "#f0e6d8", { heals: 18 });
 special("glueBomb", "Slime Bomb", "Monsters around you get stuck", "#6cc24a", { throws: 1 });
 special("bomb", "Bomb", "Throw it. Boom.", "#2b2b30", { throws: 1 });
 special("fireBottle", "Fire Bottle", "Sets a group of monsters on fire", "#e0662a", { throws: 1 });
@@ -96,10 +103,13 @@ block("plank", "Raft Plank", "Makes your raft bigger", 0, "#8a6038", { form: "fl
 block("wallWood", "Wooden Wall", "Keeps monsters out", 150, "#8a6038", { form: "block", mat: "wood", solid: 1, wall: 1 });
 block("wallStone", "Stone Wall", "Stronger than wood", 420, "#85888c", { form: "bricks", mat: "stone", solid: 1, wall: 1 });
 block("wallIron", "Iron Wall", "Very strong", 1100, "#9da2a8", { form: "reinforced", mat: "iron", solid: 1, wall: 1 });
+block("wallGold", "Golden Wall", "Between iron and crystal, and very shiny", 1800, "#e9b52f", { form: "reinforced", mat: "gold", solid: 1, wall: 1 });
 block("wallCrystal", "Crystal Wall", "The strongest wall there is", 2800, "#b06be8", { form: "bulwark", mat: "crystal", solid: 1, wall: 1 });
 block("door", "Door", "Only you can walk through", 200, "#8a6038", { form: "gate", mat: "wood", solid: 1, door: 1, wall: 1 });
-block("spikes", "Spike Floor", "Hurts everything that walks over it", 110, "#8a6038", { mat: "wood", dmg: 7 });
-block("banana", "Banana Peel", "Monsters slip and slide away", 40, "#f3cf3a", { trap: 5 });
+block("doorGold", "Golden Door", "Only you can walk through. Much stronger than wood", 900, "#e9b52f", { form: "gate", mat: "gold", solid: 1, door: 1, wall: 1 });
+block("spikes", "Spike Floor", "Hurts everything that walks over it, but wears out quickly", 45, "#8a6038", { mat: "wood", dmg: 7 });
+block("spikesGold", "Golden Spikes", "Three times as sharp as wooden spikes", 90, "#e9b52f", { form: "spikes", mat: "gold", dmg: 22, sharp: 1 });
+block("banana", "Slippery Fish", "Monsters slip on it and slide away", 40, "#7fa3b5", { trap: 5 });
 block("slimePuddle", "Slime Puddle", "Monsters walk half as fast", 80, "#6cc24a", {});
 block("mousetrap", "Giant Mousetrap", "One big snap, then it needs 5 seconds", 120, "#b98a55", { trap: 5, dmg: 45 });
 block("barrel", "Powder Barrel", "Explodes when monsters break it", 40, "#8d3b32", { solid: 1, dmg: 70 });
@@ -114,7 +124,6 @@ block("lantern", "Lantern", "Light. You hit 20% harder near it", 60, "#ffd27a", 
 block("scarecrow", "Scarecrow", "Monsters attack it instead of you", 320, "#d8c08c", { form: "decoy", mat: "wood", solid: 1 });
 block("duck", "Giant Rubber Duck", "Its squeak pushes monsters back", 200, "#ffd02e", { solid: 1, turret: 1, range: 3, rate: 5, dmg: 0, knock: 11, around: 1 });
 block("repairCrab", "Repair Crab", "Fixes the blocks around it", 90, "#e0662a", { solid: 1 });
-block("magnet", "Loot Magnet", "Pulls loot to you from far away", 120, "#d9303a", { solid: 1 });
 block("planter", "Planter", "Grow food from seeds", 80, "#8a6038", { mat: "wood", solid: 1 });
 block("coop", "Chicken Coop", "An egg every morning", 100, "#b98a55", { solid: 1, gives: "egg" });
 block("net", "Fishing Net", "A fish every morning", 60, "#c7b283", { mat: "wood", gives: "fish" });
@@ -122,11 +131,10 @@ block("hammock", "Hammock", "Heals you 30 every morning", 80, "#d97a4a", {});
 block("table", "Crafting Table", "Make better things here", 60, "#96683f", { solid: 1, station: 1, up: [{ wood: 4, stone: 4 }, { stone: 4, iron: 4 }, { iron: 4, gold: 4 }, { gold: 4, crystal: 4 }] });
 block("campfire", "Campfire", "Cook food here", 45, "#ff7a1e", { station: 1, light: 1, up: [{ stone: 3 }, { iron: 3 }, { gold: 3 }, { crystal: 3 }] });
 
-block("driftNet", "Drift Net", "Catches wood while you sail, and some every morning", 90, "#c7b283", { gives: "wood", drifts: 1 });
 block("helm", "Steering Wheel", "Stand next to it to sail. Monsters leave it alone.", 200, "#a87345", { solid: 1, safe: 1 });
-block("rug", "Cosy Rug", "Pretty. That is all it does.", 60, "#b9323a", { deco: 1 });
-block("flowers", "Flower Pot", "Pretty. That is all it does.", 60, "#c9653a", { deco: 1 });
-block("shelf", "Bookshelf", "Pretty. Nobody has time to read.", 90, "#7a5535", { solid: 1, deco: 1 });
+block("rug", "Cosy Rug", "Makes your raft a home", 60, "#b9323a", { deco: 1 });
+block("flowers", "Flower Pot", "A bit of green on the big blue", 60, "#c9653a", { deco: 1 });
+block("shelf", "Bookshelf", "Nobody has time to read, but it looks smart", 90, "#7a5535", { solid: 1, deco: 1 });
 item("hammer", "Repair Hammer", "tool", "#8a9096", "hammer", { text: "Hold it and click on a damaged block to fix it" });
 item("rod", "Fishing Rod", "tool", "#a87345", "rod", { text: "Hold it near the water and click to fish" });
 
@@ -161,7 +169,6 @@ const trinket = (id, name, mat, text, gives) => gear(id, name, "trinket", mat, {
 trinket("snorkel", "Snorkel", "slime", "Swim 9 seconds longer", [["breath", "add", 9]]);
 trinket("flippers", "Flippers", "slime", "Swim twice as fast", [["swim", "mul", 2]]);
 trinket("runningShoes", "Running Shoes", "stone", "Walk 15% faster", [["speed", "mul", 1.15]]);
-trinket("magnetRing", "Magnet Ring", "iron", "Pick up loot from much further", [["magnet", "mul", 2.2]]);
 trinket("spikeShell", "Spiky Shell", "iron", "Attackers take 15 damage", [["thorns", "add", 15]]);
 trinket("luckyCoin", "Lucky Coin", "gold", "20% more loot", [["luck", "add", .2]]);
 trinket("angryMask", "Angry Mask", "gold", "+20% damage", [["dmg", "mul", 1.2]]);
@@ -169,26 +176,47 @@ trinket("heartNecklace", "Heart Necklace", "crystal", "+50 maximum health", [["m
 trinket("vampireTooth", "Vampire Tooth", "crystal", "Every kill heals 2", [["killHeal", "add", 2]]);
 trinket("starCompass", "Star Compass", "star", "+15% of nearly everything", [["dmg", "mul", 1.15], ["speed", "mul", 1.15], ["rate", "mul", 1.15], ["armor", "mul", .85]]);
 
+/* ---------- The merchant ---------- */
+// After every third night he ties his boat to your raft. You cannot make these things yourself.
+special("goldenCoconut", "Golden Coconut", "+15 maximum health for the rest of this game, and you feel great", "#e9b52f", {});
+special("treasureMap", "Treasure Map", "X marks the spot: a big pile of materials", "#e0c98a", {});
+special("oldDrawing", "Rolled-up Drawing", "A blueprint you do not have yet. Which one is a surprise", "#d8c8a0", {});
+special("jollyRoger", "Jolly Roger", "Monsters run away from your flag for 6 seconds", "#26262c", {});
+special("messageBottle", "Message in a Bottle", "Someone answers: a friendly shark clears the deck", "#7fc8a0", {});
+block("palmTree", "Potted Palm", "Two coconuts every morning, and some shade", 160, "#4f9a3e", { solid: 1, gives: "coconut", many: 2 });
+block("beehive", "Beehive", "Angry bees sting what comes close. Honey every morning", 180, "#e0a83a", { solid: 1, turret: 1, range: 2.4, rate: .8, dmg: 7, around: 1, gives: "honey" });
+weapon("hookHand", "Hook Hand", "iron", "spear", 44, 2.6, 1.2, .7, -8, "Pulls monsters towards you");
+gear("woodenLeg", "Wooden Leg", "boots", "wood", { kind: "boots", guard: .06, text: "Walk 12% faster. Do not ask why", gives: [["speed", "mul", 1.12]] });
+trinket("shoulderParrot", "Shoulder Parrot", "gold", "Pecks the nearest monster by itself", [["parrot", "add", 1]]);
+trinket("eyePatch", "Eye Patch", "stone", "14% chance to hit for double damage", [["crit", "add", .14]]);
+// id: [price in coins, how many you get, how often he has it, from which night]
+export const WARES = {
+  goldenCoconut: [12, 1, 2, 3], treasureMap: [8, 1, 2, 3], oldDrawing: [30, 1, 1, 6], jollyRoger: [6, 2, 2, 3], messageBottle: [9, 1, 2, 3], palmTree: [14, 1, 1, 3], beehive: [20, 1, 2, 3],
+  hookHand: [22, 1, 1, 3], woodenLeg: [16, 1, 1, 3], shoulderParrot: [26, 1, 1, 3], eyePatch: [20, 1, 1, 3], carrotSeed: [5, 4, 2, 3], pumpkinSeed: [8, 3, 2, 9],
+};
+export const MATERIAL_COST = { hookHand: { iron: 4 }, woodenLeg: { wood: 6 }, palmTree: { wood: 5 }, beehive: { wood: 4, slime: 2 } }; // for repairing and upgrading what you bought
+
 /* ---------- Recipes ---------- */
 // need: ["hand"] or [station, level]. The table level decides what you can make, so new things come in small steps.
 export const RECIPES = {};
 const make = (out, n, cost, at = "hand", lvl = 1) => { RECIPES[out] = { id: out, out, n, cost, need: [at, lvl] }; };
 make("club", 1, { wood: 3 }); make("wallWood", 3, { wood: 2 }); make("table", 1, { wood: 4 }); make("plank", 2, { wood: 1 }); make("campfire", 1, { wood: 3 });
-make("rod", 1, { wood: 3 }); make("rug", 1, { wood: 2 }, "table"); make("flowers", 1, { wood: 2 }, "table"); make("shelf", 1, { wood: 4 }, "table"); make("hammer", 1, { wood: 3 }, "table"); make("driftNet", 1, { wood: 5 }, "table");
+make("rod", 1, { wood: 3 }); make("rug", 1, { wood: 2 }, "table"); make("flowers", 1, { wood: 2 }, "table"); make("shelf", 1, { wood: 4 }, "table"); make("hammer", 1, { wood: 3 }, "table");
 make("slingshot", 1, { wood: 4 }, "table"); make("door", 1, { wood: 2 }, "table"); make("spikes", 2, { wood: 2 }, "table"); make("scarecrow", 1, { wood: 4 }, "table");
 make("planter", 1, { wood: 3 }, "table"); make("net", 1, { wood: 4 }, "table"); make("hammock", 1, { wood: 4 }, "table");
-make("bandage", 2, { slime: 1 }, "table"); make("glueBomb", 2, { slime: 1, wood: 1 }, "table"); make("slimePuddle", 2, { slime: 2 }, "table"); make("banana", 2, { slime: 1 }, "table"); make("snorkel", 1, { slime: 4 }, "table"); make("flippers", 1, { slime: 4 }, "table");
+make("bandage", 2, { slime: 1 }, "table"); make("glueBomb", 2, { slime: 1, wood: 1 }, "table"); make("slimePuddle", 2, { slime: 2 }, "table"); make("banana", 2, { fish: 1 }, "table"); make("snorkel", 1, { slime: 3, wood: 1 }, "table"); make("flippers", 1, { slime: 4 }, "table");
 for (const slot in PARTS) make(`${slot}.wood`, 1, { wood: { helmet: 3, chest: 4, boots: 2 }[slot] }, "table");
 const T2 = ["table", 2], T3 = ["table", 3], T4 = ["table", 4], T5 = ["table", 5];
 make("wallStone", 3, { stone: 2 }, ...T2); make("spear", 1, { stone: 3, wood: 1 }, ...T2); make("axe", 1, { stone: 4, wood: 1 }, ...T2); make("paddle", 1, { stone: 2, wood: 3 }, ...T2);
-make("coconutGun", 1, { stone: 2, wood: 3 }, ...T2); make("mousetrap", 1, { stone: 2, wood: 2 }, ...T2); make("glove", 1, { stone: 2, slime: 2 }, ...T2); make("coop", 1, { stone: 1, wood: 4 }, ...T2); make("duck", 1, { stone: 1, slime: 4 }, ...T2);
-make("bomb", 2, { stone: 1, slime: 1 }, ...T2); make("fireBottle", 2, { stone: 1, wood: 1 }, ...T2); make("smoke", 2, { stone: 1 }, ...T2); make("runningShoes", 1, { stone: 3, slime: 2 }, ...T2);
+make("coconutGun", 1, { stone: 2, wood: 3 }, ...T2); make("mousetrap", 1, { stone: 2, wood: 2 }, ...T2); make("glove", 1, { wood: 4, stone: 2 }, ...T2); make("coop", 1, { stone: 1, wood: 4 }, ...T2); make("duck", 1, { stone: 1, slime: 4 }, ...T2);
+make("bomb", 2, { stone: 1, slime: 1 }, ...T2); make("fireBottle", 2, { slime: 1, wood: 1 }, ...T2); make("smoke", 2, { stone: 1, wood: 1 }, ...T2); make("runningShoes", 1, { stone: 3, slime: 2 }, ...T2);
 make("wallIron", 3, { iron: 3 }, ...T3); make("cutlass", 1, { iron: 4 }, ...T3); make("pan", 1, { iron: 4, wood: 1 }, ...T3); make("bow", 1, { iron: 2, wood: 4 }, ...T3);
-make("cannon", 1, { iron: 5, stone: 2 }, ...T3); make("barrel", 2, { iron: 1, wood: 2 }, ...T3); make("fishSlapper", 1, { iron: 3, slime: 2 }, ...T3); make("lantern", 1, { iron: 1, slime: 1 }, ...T3); make("repairCrab", 1, { iron: 3, stone: 2 }, ...T3); make("magnet", 1, { iron: 4 }, ...T3);
-make("iceBall", 2, { iron: 1, slime: 1 }, ...T3); make("soda", 2, { iron: 1, slime: 1 }, ...T3); make("conch", 1, { iron: 1, stone: 2 }, ...T3); make("pearlHome", 2, { iron: 1 }, ...T3); make("magnetRing", 1, { iron: 4 }, ...T3); make("spikeShell", 1, { iron: 3, stone: 3 }, ...T3);
-make("goldHammer", 1, { gold: 5, wood: 2 }, ...T4); make("swordfish", 1, { gold: 4, slime: 2 }, ...T4); make("blunderbuss", 1, { gold: 4, iron: 3 }, ...T4);
-make("eelTank", 1, { gold: 3, iron: 3 }, ...T4); make("bubbler", 1, { gold: 2, slime: 4 }, ...T4); make("sprinkler", 1, { gold: 2, iron: 3 }, ...T4);
-make("bubbleShield", 2, { gold: 1, slime: 2 }, ...T4); make("gullWhistle", 1, { gold: 1 }, ...T4); make("cookie", 1, { gold: 1 }, ...T4); make("luckyCoin", 1, { gold: 5 }, ...T4); make("angryMask", 1, { gold: 4, wood: 4 }, ...T4);
+make("cannon", 1, { iron: 5, wood: 2 }, ...T3); make("barrel", 2, { iron: 1, wood: 2 }, ...T3); make("fishSlapper", 1, { iron: 3, fish: 2 }, ...T3); make("lantern", 1, { iron: 1, wood: 1 }, ...T3); make("repairCrab", 1, { iron: 3, stone: 2 }, ...T3);
+make("iceBall", 2, { iron: 1, slime: 1 }, ...T3); make("soda", 2, { slime: 1, coconut: 1 }, ...T3); make("conch", 1, { stone: 3 }, ...T3); make("pearlHome", 2, { stone: 1, slime: 1 }, ...T3); make("spikeShell", 1, { iron: 3, stone: 3 }, ...T3);
+make("goldHammer", 1, { gold: 5, wood: 2 }, ...T4); make("swordfish", 1, { gold: 4, fish: 3 }, ...T4); make("blunderbuss", 1, { gold: 4, iron: 3 }, ...T4);
+make("eelTank", 1, { gold: 2, iron: 4, fish: 2 }, ...T4); make("bubbler", 1, { gold: 2, slime: 4 }, ...T4); make("sprinkler", 1, { gold: 1, iron: 3, chili: 1 }, ...T4);
+make("bubbleShield", 2, { gold: 1, slime: 2 }, ...T4); make("gullWhistle", 1, { gold: 1, fish: 1 }, ...T4); make("cookie", 1, { gold: 1, egg: 1 }, ...T4); make("luckyCoin", 1, { gold: 5 }, ...T4); make("angryMask", 1, { gold: 4, wood: 4 }, ...T4);
+make("wallGold", 3, { gold: 3 }, ...T4); make("doorGold", 1, { gold: 2, wood: 1 }, ...T4); make("spikesGold", 2, { gold: 2 }, ...T4);
 make("wallCrystal", 3, { crystal: 3 }, ...T5); make("crystalBlade", 1, { crystal: 5 }, ...T5); make("iceStaff", 1, { crystal: 4, gold: 2 }, ...T5); make("anchor", 1, { crystal: 4, iron: 6 }, ...T5);
 make("firework", 2, { crystal: 1, wood: 2 }, ...T5); make("medusa", 1, { crystal: 1, stone: 3 }, ...T5); make("heartNecklace", 1, { crystal: 4 }, ...T5); make("vampireTooth", 1, { crystal: 4 }, ...T5);
 make("starSaber", 1, { star: 5 }, ...T5); make("trident", 1, { star: 5, gold: 3 }, ...T5); make("rocket", 1, { star: 5, iron: 5 }, ...T5); make("starCompass", 1, { star: 6 }, ...T5);
@@ -201,7 +229,7 @@ export const kindOf = (id) => ITEMS[id].kind === "gear" ? GEAR[id].slot === "wea
 export const GOALS = [
   ["wood", "Walk over the wood to pick it up"], ["club", "Open your bag and make a Wooden Club"], ["night1", "Survive the night"],
   ["table", "Make a Crafting Table and put it down"], ["walls", "Build 3 Wooden Walls"], ["open", "Look at the table and open it"],
-  ["trap", "Make something that hurts monsters"], ["stone", "Find Stone (from night 3)"], ["table2", "Upgrade your Crafting Table"], ["night5", "Beat the first boss (night 5)"],
+  ["trap", "Make something that hurts monsters"], ["stone", "Find Stone (from night 3)"], ["table2", "Upgrade your Crafting Table"], ["night3", "Beat the first boss (night 3)"],
 ];
 
 /* ---------- Monsters ---------- */
@@ -237,7 +265,12 @@ export const MONSTERS = {
   shark: mob("Walking Shark", 15, 190, 24, 1.6, 1.25, "#5f7688", ["star", "fish"], { charge: 1, smash: 2 }),
   witch: mob("Sea Witch", 16, 130, 16, 1.1, 1, "#5b3a86", ["star", "crystal"], { ranged: { keep: 5.5, cd: 3, speed: 4.6, shot: "magic" }, healer: 1 }),
   robot: mob("Rusty Robot", 17, 280, 24, 1, 1.25, "#7d8894", ["iron", "star"], { smash: 3 }),
-  // Every fifth night one of these joins, in this order.
+  // These never leave the water: they swim around the raft and shoot. boat: a little raft that brings two raiders.
+  archerfish: mob("Archer Fish", 3, 22, 5, 1.5, .85, "#4f9ab8", ["fish", "slime"], { water: 1, ranged: { keep: 9, cd: 4, speed: 4.2, shot: "spit" } }),
+  shrimp: mob("Pistol Shrimp", 8, 48, 9, 1.8, .9, "#e8703a", ["iron", "fish"], { water: 1, ranged: { keep: 10, cd: 4.4, speed: 6.5, shot: "spit", fan: 2 } }),
+  mortarClam: mob("Mortar Clam", 13, 130, 15, .9, 1.15, "#8f6fb0", ["crystal", "stone"], { water: 1, ranged: { keep: 11, cd: 5.5, speed: 5, lob: 1 } }),
+  pirateRaft: mob("Raider Raft", 99, 55, 6, 1.5, 1.7, "#8a6038", ["wood"], { boat: 1 }),
+  // Every third night one of these joins: see bossOf.
   kingCrab: mob("King Crab", 5, 240, 12, 1.1, 2.3, "#a92f2a", ["iron", "stone"], { boss: 1, smash: 2, look: "crab" }),
   captain: mob("The Drowned Captain", 10, 700, 18, 1.3, 2, "#3f4a6b", ["gold", "iron"], { boss: 1, charge: 1, look: "pirate" }),
   colossus: mob("Coral Colossus", 15, 1500, 28, .9, 2.6, "#c2595f", ["crystal", "gold"], { boss: 1, smash: 4, look: "golem" }),
@@ -261,6 +294,19 @@ export const MONSTERS = {
   forgotten: mob("The Forgotten", 99, 10000, 26, 1.7, 2.5, "#bfe6e8", ["ink", "star"], { boss: 1, sea: 1, secret: 1, fly: 1, look: "ghost", ranged: { keep: 4.5, cd: 2.4, speed: 5.5, fan: 5, shot: "magic" } }),
   duckKing: mob("The Rubber King", 30, 6500, 45, 1.4, 3, "#ffd02e", ["star", "gold"], { boss: 1, charge: 1, smash: 5 }),
 };
+// Night 3 brings the first boss. The first five come in an easy version, then they return stronger, and at the end all of them are hard.
+const BOSSES = ["kingCrab", "captain", "colossus", "leviathan", "kraken", "duckKing"];
+export const TIERS = { easy: { stars: 1, hp: .8, dmg: .8, size: .88, rest: 4.4 }, medium: { stars: 2, hp: 1.05, dmg: 1, size: 1, rest: 3.5 }, hard: { stars: 3, hp: 1.35, dmg: 1.2, size: 1.12, rest: 2.7 } };
+export function bossOf(night) {
+  if (night % 3) return null; const n = night / 3 - 1;
+  return n < 5 ? [BOSSES[n], "easy"] : n < 11 ? [BOSSES[(n - 5) % 6], "medium"] : [BOSSES[(n - 11) % 6], "hard"];
+}
+export const bossHealth = (type, night) => 190 * (night / 3) ** 1.7 * ({ kingCrab: .95, captain: .95, colossus: 1.15, kraken: 1.15, duckKing: 1.2 }[type] || 1) * lateGrowth(night);
+// What each boss can do, in this order. slam: a big hit around it. ring, fan: shots. rain: things fall from the sky. dash: a straight line. call: brings two helpers.
+export const MOVES = {
+  crab: ["slam", "call", "dash"], pirate: ["dash", "fan", "rain"], golem: ["slam", "rain", "ring"], angler: ["dash", "ring", "call"], octopus: ["fan", "slam", "ring", "rain"], robot: ["fan", "slam", "rain", "dash"],
+  frog: ["slam", "rain", "call"], penguin: ["dash", "fan", "slam"], ghost: ["ring", "dash", "rain", "fan"], duckKing: ["slam", "ring", "call", "dash"],
+};
 export const VARIANTS = {
   normal: { name: "", hp: 1, dmg: 1, speed: 1, size: 1, loot: 1, odds: 60, night: 1 },
   small: { name: "Small", hp: .55, dmg: .7, speed: 1.4, size: .68, loot: 1, odds: 12, night: 2 },
@@ -282,7 +328,6 @@ up("reach", "spear", "Long Reach", "+10% reach", "reach", "mul", 1.1, 4);
 up("boots", "boots.stone", "Light Feet", "+8% walking speed", "speed", "mul", 1.08);
 up("health", "heartNecklace", "Tough", "+20 maximum health", "max", "add", 20, 99);
 up("guard", "chest.stone", "Thick Skin", "Take 8% less damage", "armor", "mul", .92, 8);
-up("magnet", "magnetRing", "Collector", "+35% pickup distance", "magnet", "mul", 1.35, 4);
 up("luck", "luckyCoin", "Scavenger", "+10% chance of extra loot", "luck", "add", .1, 5);
 up("learner", "firework", "Fast Learner", "+12% experience", "xp", "mul", 1.12, 4);
 up("crit", "swordfish", "Sharp Eye", "+8% chance to hit for double damage", "crit", "add", .08, 6);
@@ -325,6 +370,13 @@ up("driftwood", "wood", "Driftwood", "Find 2 wood every morning", "driftwood", "
 up("seeds", "carrotSeed", "Seed Collector", "Monsters drop seeds more often", "seeds", "mul", 1.6, 3);
 up("hunter", "helmet.gold", "Boss Hunter", "+30% damage to bosses", "boss", "mul", 1.3, 4);
 up("treasure", "gold", "Treasure Hunter", "Bosses drop 4 more things", "bossLoot", "add", 4, 3);
+up("stink", "fish", "Fish Breath", "Monsters close to you lose 4 health every second", "stink", "add", 4, 5);
+up("burp", "soda", "Loud Burp", "Eating blows monsters away from you", "burp", "add", 7, 3);
+up("chicken", "coop", "Lost Chicken", "A chicken moves in with you: an egg every morning", "chicken", "add", 1, 3);
+up("coinNose", "coin", "Nose for Money", "Monsters drop 40% more coins", "coins", "mul", 1.4, 4);
+up("belly", "flippers", "Belly Flop", "Jumping into the water hurts everything around you", "belly", "add", 25, 4);
+up("snack", "grilledFish", "Mid-fight Snack", "6% of your kills drop a grilled fish. Do not ask how", "snack", "add", .06, 3);
+up("bigFeet", "boots.wood", "Big Feet", "Monsters you walk into are pushed aside", "shove", "add", 5, 3);
 // Rare
 up("splash", "goldHammer", "Shockwave", "Your hits also hurt monsters nearby for 25%", "splash", "add", .25, 4, 1);
 up("burn", "fireBottle", "Fire Fists", "Your hits burn for 40% extra damage", "burn", "add", .4, 4, 1);
@@ -343,6 +395,7 @@ export const BASE_STATS = {
   dmg: 1, rate: 1, reach: 1, speed: 4, max: 100, armor: 1, magnet: 1.3, luck: 0, xp: 1, crit: .04, critDmg: 2, knock: 1, wide: 0, fists: 1, firstHit: 0, lastStand: 0, fresh: 0, rage: 0,
   regen: 0, dodge: 0, thorns: 0, bouncy: 0, slippery: 0, escape: 0, safeHp: RULES.safeHp, safeTime: RULES.safeTime, food: 1, stomach: 0, buffTime: 1, polish: 1, swim: 1, breath: RULES.breath, gadget: 1, boom: 1, pockets: 0,
   bow: 1, bowRate: 1, blockHp: 1, turret: 1, turretRate: 1, turretRange: 1, trap: 1, trapRate: 1, wallThorns: 0, morningFix: 0, harvest: 0, driftwood: 0, seeds: 1, boss: 1, bossLoot: 0,
+  stink: 0, burp: 0, chicken: 0, coins: 1, belly: 0, snack: 0, shove: 0, parrot: 0,
   splash: 0, burn: 0, frost: 0, shock: 0, double: 0, arrows: 1, pierce: 0, finish: 0, thrift: 0, killHeal: 0, bubble: 0, aura: 0, revive: 0,
 };
 

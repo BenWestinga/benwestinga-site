@@ -39,6 +39,8 @@ add("endless", [
   ["level10", "Growing", "Reach level 10 in one game", "egg", 2, a("lvl", 10)],
   ["level25", "Quite something", "Reach level 25 in one game", "starSaber", 4, a("lvl", 25), gives("trail:stars")],
   ["kills300", "Busy night", "Beat 300 monsters in one game", "sprinkler", 3, m("kills", 300)],
+  ["coins100", "Heavy pockets", "Collect 100 coins in one game", "coin", 2, m("coins", 100)],
+  ["bought10", "Good customer", "Buy 10 things from the merchant", "shoulderParrot", 2, t("bought", 10), gives("title:trader")],
 ]);
 add("campaign", [
   ["sail1", "Anchors away", "Sail for the first time", "helm", 1, t("sailed", 20)],
@@ -69,9 +71,9 @@ add("explore", [
   ["sailed5k", "Sea legs", "Sail 5,000 metres", "flippers", 3, t("sailed", 5000)],
   ["sailed25k", "Salt in your blood", "Sail 25,000 metres", "ship:plow", 5, t("sailed", 25000), gives("sail:black")],
   ["beach100", "Beachcomber", "Pick up 100 things that lie around on islands", "wood", 2, t("beach", 100)],
-  ["boarders20", "Get off my raft", "Beat 20 monsters that climb on board while you sail", "helm", 2, t("boarders", 20)],
+  ["boarders20", "Get off my raft", "Beat 20 monsters that climb on board in the Campaign", "helm", 2, t("boarders", 20)],
   ["whale", "Hello, big friend", "Meet a whale", "conch", 3, t("whales", 1), gives("trail:ink")],
-  ["treasure5", "Finders keepers", "Pick up 5 floating treasures", "cloverJar", 3, t("treasures", 5)],
+  ["treasure5", "Finders keepers", "Find 5 chests that washed ashore", "cloverJar", 3, t("treasures", 5)],
   ["chests20", "What is inside?", "Open 20 chests", "thing:chest", 3, t("chests", 20)],
 ]);
 add("combat", [
@@ -148,6 +150,8 @@ add("blueprints", [
   ["bp15", "Archive", "Find 15 blueprints", "rocketTower", 4, a("blueprints", 15), gives("color:crimson")],
   ["bp30", "Master plan", "Find 30 blueprints", "laserTower", 5, a("blueprints", 30), gives("title:collector")],
   ["bpAll", "Every last page", `Find all ${BLUEPRINT_IDS.length} blueprints`, "abyssFork", 5, a("blueprints", BLUEPRINT_IDS.length), gives("hat:Storm cloud")],
+  ...[["rare", "Blue paper", "clockPost", 3], ["epic", "Purple ink", "golem", 4], ["legendary", "Worth its weight", "tesla", 5], ["mythic", "They said it was a myth", "meteor", 5]].map(([r, name, icon, hard]) => [`bp${r}`, name, `Find every ${r} blueprint`, icon, hard, a(`bp.${r}`, BLUEPRINT_IDS.filter((id) => BLUEPRINTS[id].rarity === r).length), r === "epic" ? gives("title:archivist") : {}]),
+  ["bpsecret", "Who drew this?", "Find every secret blueprint", "ghostLantern", 5, a("bp.secret", BLUEPRINT_IDS.filter((id) => BLUEPRINTS[id].rarity === "secret").length)],
   ["bpMade", "Made from paper", "Make something from a blueprint", "goldenHook", 2, t("blueprinted", 1)],
 ]);
 add("together", [
@@ -164,13 +168,20 @@ add("duel", [
   ["win50", "Nobody left", "Win 50 matches", "trident", 5, a("wins", 50), gives("title:lastMan")],
   ["streak5", "On a roll", "Win 5 matches in a row", "firework", 4, a("streak", 5)],
 ]);
-// Tournaments do not exist yet, so there are no achievements for them. The category says so.
+add("tournaments", [
+  ["cup1", "Eight rafts", "Play a tournament", "plank", 1, t("cups", 1)],
+  ["cupTop3", "On the podium", "End in the top 3 of a tournament", "goldenHook", 2, t("cupTop3", 1)],
+  ["cupWin", "Last one floating", "Win a tournament", "trophy", 3, t("cupWins", 1), gives("title:survivor8")],
+  ["cupWin10", "Champion", "Win 10 tournaments", "mob:kingCrab:golden", 5, t("cupWins", 10), gives("title:champion")],
+  ["cupOut20", "With compliments", "Send 20 monsters to other players", "mob:crab:golden", 2, t("sent", 20)],
+]);
 
 /* ---------- An account ---------- */
 export const fresh = () => ({ total: {}, top: {}, best: { endless: 0, endlessAt: 0, campaign: 0, campaignAt: 0, chapters: 0, campaigns: 0, lvl: 0, time: 0 }, duel: { played: 0, wins: 0, streak: 0, topStreak: 0, winsAt: 0 }, ach: {}, bps: {}, flags: {}, style: {}, shown: [], games: 0 });
 const bossKinds = (p) => Object.keys(MONSTERS).filter((id) => MONSTERS[id].boss && !MONSTERS[id].secret && p.total[`kill.${id}`]).length;
 export function valueOf(p, [where, what]) {
   if (where === "t") return p.total[what] || 0; if (where === "m") return p.top[what] || 0;
+  if (what.startsWith("bp.")) return Object.keys(p.bps).filter((id) => BLUEPRINTS[id]?.rarity === what.slice(3)).length;
   if (what.startsWith("flag.")) return p.flags[what.slice(5)] ? 1 : 0;
   return { endless: p.best.endless, lvl: p.best.lvl, chapters: p.best.chapters, campaigns: p.best.campaigns, blueprints: Object.keys(p.bps).length, wins: p.duel.wins, duels: p.duel.played, streak: p.duel.topStreak, bossKinds: what === "bossKinds" ? bossKinds(p) : 0 }[what] || 0;
 }
@@ -201,7 +212,7 @@ export function settle(p, now = Date.now()) {
 }
 // Could this blueprint really have come from what this game did? r: the report of the game.
 export function mayUnlock(p, r, id) {
-  if (!Object.hasOwn(BLUEPRINTS, id) || r.mode === "versus") return false;
+  if (!Object.hasOwn(BLUEPRINTS, id) || ["versus", "tournament"].includes(r.mode)) return false;
   const [k, v] = BLUEPRINTS[id].from, has = (x) => (r.tally[x] || 0) > 0;
   if (k === "night") return r.mode === "endless" && r.nights >= v; if (k === "boss") return has(`kill.${v}`); if (k === "achievement") return !!p.ach[v];
   if (r.mode !== "campaign") return false;
@@ -228,7 +239,7 @@ export const BOARDS = {
   duel: { name: "1 against 1", what: "wins", value: (p) => p.duel.wins, at: (p) => p.duel.winsAt },
   achievements: { name: "Achievements", what: "achievements", value: (p) => Object.keys(p.ach).length, at: (p) => Math.max(0, ...Object.values(p.ach)) },
   blueprints: { name: "Blueprints", what: "blueprints", value: (p) => Object.keys(p.bps).length, at: (p) => Math.max(0, ...Object.values(p.bps)) },
-  tournament: { name: "Tournaments", soon: true },
+  tournament: { name: "Tournaments", what: "won", value: (p) => p.total.cupWins || 0, at: (p) => p.ach.cupWin || 0 },
 };
 // What a finished or running game sends to the account.
 export const summary = (S) => ({ mode: S.mode, nights: Math.max(0, S.day ? S.night : S.night - 1), time: Math.round(S.time), lvl: S.lvl, duck: !!S.sea?.flags["secret.duck"], tally: Object.fromEntries(Object.entries(S.tally).map(([k, v]) => [k, Math.floor(v)])), bps: S.learned || [] });
