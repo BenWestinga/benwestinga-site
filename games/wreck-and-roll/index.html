@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+    <title>Wreck &amp; Roll</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css?v=4">
+    <script type="module" src="main.js"></script>
+</head>
+<body class="in-menu">
+    <canvas id="world"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="danger"></div>
+
+    <div id="hud">
+        <div id="life">
+            <svg viewBox="0 0 32 30" aria-hidden="true"><path d="M16 28C5 20 1 14 1 9a8 8 0 0 1 15-4 8 8 0 0 1 15 4c0 5-4 11-15 19z" fill="#d92b36" stroke="#2a0f12" stroke-width="2"/><path d="M6 9a4 4 0 0 1 5-4" fill="none" stroke="#ffb3b0" stroke-width="2.5" stroke-linecap="round"/></svg>
+            <div id="hp" role="meter" aria-label="Health"><i class="lag"></i><i class="now"></i></div>
+            <div id="xp" role="meter" aria-label="Experience"><i></i></div>
+            <b id="level"></b>
+            <div id="buffs"></div>
+        </div>
+        <div id="phase"><div id="sky"><i id="orb"></i></div><div><b></b><div id="clock"><i></i></div></div></div>
+        <div id="corner">
+            <button id="pause" class="round" aria-label="Pause">II</button>
+            <button id="stop" class="round red" aria-label="Stop building" hidden>&#x2715;</button>
+            <button id="free" class="tiny">Free stuff (test)</button>
+        </div>
+        <div id="boss" hidden><b></b><div><i></i></div></div>
+        <div id="actions">
+            <button id="bag" class="slot big" aria-label="Open your bag"><span class="pic"></span><em>E</em></button>
+        </div>
+        <div id="hotbar"></div>
+        <div id="building" hidden></div>
+        <button id="prompt" hidden></button>
+        <div id="stick"><i></i></div>
+        <button id="punch" aria-label="Attack"></button>
+    </div>
+    <div id="feed"></div>
+    <div id="banner"></div>
+    <aside id="panel" hidden></aside>
+    <div id="menu"></div>
+    <div id="modal" hidden></div>
+    <div id="wipe"></div>
+</body>
+</html>
