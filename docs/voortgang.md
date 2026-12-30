@@ -7,7 +7,7 @@ Herstelpunt: Git-tag `voor-campaign`. Terug: `git checkout voor-campaign`. Accou
 - De wereld is met de hand ontworpen en voor iedereen gelijk (`world.js`). Buit en gebeurtenissen verschillen per spel.
 - `progress.js` bevat statistieken, achievements, beloningen en scores. Browser en server gebruiken hetzelfde bestand; de server beslist.
 - Blueprints werken in Endless en Campaign, niet in 1 tegen 1 (eerlijk).
-- Er is geen opslagkist of waterfilter: de tas is onbeperkt en er is geen dorst, dus die zouden niets doen.
+- Er is geen opslagkist: de tas is onbeperkt.
 
 ## Fases
 - [x] 1 Blueprints en nieuwe spullen (`blueprints.js`, `models-extra.js`)
@@ -52,3 +52,16 @@ Getest: 40 automatische tests van accounts en opslag, twee browsers met hetzelfd
 - De Campaign is alleen voor één speler.
 - De browser speelt het spel, dus een knappe valsspeler kan binnen de grenzen van de servercontrole nog iets verzinnen.
 - Niet getest: echte telefoon, twee computers over internet, sessies van uren, moeilijkheid voor echte beginners. Niemand van buiten heeft de beveiliging bekeken.
+
+## Vierde ronde (30 december 2026)
+Herstelpunt: Git-tag `voor-ronde-4`.
+- [x] Campaign: vijf personen in plaats van dertien, niemand op de eerste eilanden, meer en sterkere schutters. Reizen op de kaart werkt weer
+- [x] Honger en dorst, water uit de regenton, planten water geven
+- [x] Erts smelten met kool in de oven, tussen-onderdelen, fabricator, generator, kabels (`S.links`), schakelaar, lamp en machines op stroom (`electricity` in `sim.js`)
+- [x] Vijandelijke boten in vier maten (`SHIPS`), je kunt erop lopen; ze brengen vijanden tot ze zinken. De koopman komt van een willekeurige kant
+- [x] Vissen: wachten tot de dobber duikt en dan klikken; elke vangst op een dag duurt langer
+- [x] Vijanden slopen planken (niet in de Campaign) en muren, met een grens per nacht. Kapotte werkplekken krijg je terug, een niveau lager
+- [x] Nachten in soorten (`NIGHT_STYLES`), af en toe een sterke, eigen gedrag per soort
+- [x] Werkbank met planken, voorwerpen slepen, geen namen of sterren bij bazen in Endless
+- Vervallen spullen staan in `OLD` (`data.js`). Ze werken nog op oude vlotten, maar niemand kan ze nog maken of vinden.
+- Getest: alle wapens, blokken, voorwerpen en monsters in een browser, twee spelers, toernooi, telefoon, oude opslag, robots door de hele Campaign en 12 potjes Endless.

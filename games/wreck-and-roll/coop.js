@@ -4,10 +4,10 @@ import { MONSTERS, VARIANTS } from "./data.js";
 
 const TYPES = Object.keys(MONSTERS), KINDS = Object.keys(VARIANTS);
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-const FLAGS = ["stun", "stone", "ice", "bubble", "slow", "burnFor", "rush", "bite", "slip", "hit"];
-const TEAM = ["items", "gear", "made", "goal", "night", "day", "long", "lvl", "over", "kills", "bps", "learned", "cheat", "shop"];
-const OWN = ["bar", "sel", "back", "wear", "taken", "choices", "owed", "stats", "down", "away", "ready", "kills"];
-const MOVING = ["x", "y", "fx", "fy", "walk", "swim", "hp", "breath", "hurt", "hidden", "shield", "lucky", "slip", "swing", "hand", "fish", "fallen"];
+const FLAGS = ["stun", "stone", "ice", "bubble", "slow", "burnFor", "rush", "bite", "slip", "hit", "under", "shell"];
+const TEAM = ["items", "gear", "made", "goal", "night", "day", "long", "lvl", "over", "kills", "bps", "learned", "cheat", "shop", "shopSide", "links", "cracks", "kept"];
+const OWN = ["bar", "sel", "back", "wear", "taken", "choices", "owed", "stats", "down", "away", "ready", "kills", "floats"];
+const MOVING = ["x", "y", "fx", "fy", "walk", "swim", "hp", "breath", "hurt", "hidden", "shield", "lucky", "slip", "swing", "hand", "fish", "tug", "food", "drink", "fallen"];
 
 /* ---------- The computer that runs the game ---------- */
 export function createHost(net) {
@@ -22,7 +22,7 @@ export function createHost(net) {
     let any = false;
     for (const k in now) { const text = JSON.stringify(now[k]); if (sent[k] !== text) { sent[k] = text; out[k] = now[k]; any = true; } }
     const changed = [], gone = [], here = new Set();
-    for (const b of S.blocks.values()) { const slim = [b.id, b.type, b.x, b.y, b.lvl, r2(b.hp), b.max, b.crop, b.by, b.rot], text = JSON.stringify(slim); here.add(b.id); if (blocks.get(b.id) !== text) { blocks.set(b.id, text); changed.push(slim); } }
+    for (const b of S.blocks.values()) { const slim = [b.id, b.type, b.x, b.y, b.lvl, r2(b.hp), b.max, b.crop, b.by, b.rot, b.fuel && Math.ceil(b.fuel / 5) * 5, b.on, b.live, b.water, b.jobs?.map((j) => ({ ...j, left: Math.ceil(j.left) }))], text = JSON.stringify(slim); here.add(b.id); if (blocks.get(b.id) !== text) { blocks.set(b.id, text); changed.push(slim); } }
     for (const id of blocks.keys()) if (!here.has(id)) { blocks.delete(id); gone.push(id); }
     if (changed.length) { out.set = changed; any = true; }
     if (gone.length) { out.gone = gone; any = true; }
@@ -56,7 +56,7 @@ export function createHost(net) {
       net.quick({
         k: "s", t: r3(S.time), l: r2(S.left),
         p: S.players.map((p) => MOVING.map((k) => typeof p[k] === "number" ? r3(p[k]) : +!!p[k])),
-        m: S.mobs.map((m) => [m.id, TYPES.indexOf(m.type), KINDS.indexOf(m.variant), r2(m.x), r2(m.y), r2(m.z), r2(m.hp), m.max, r2(m.angle), FLAGS.reduce((s, f, i) => s | (m[f] > 0) << i, 0), ...(m.tier ? [m.tier, m.cast ? 1 : 0] : [])]),
+        m: S.mobs.map((m) => [m.id, TYPES.indexOf(m.type), KINDS.indexOf(m.variant), r2(m.x), r2(m.y), r2(m.z), r2(m.hp), m.max, r2(m.angle), FLAGS.reduce((s, f, i) => s | (m[f] > 0) << i, 0), m.tier || 0, m.cast ? 1 : 0, r2(m.size)]),
         o: S.loot.map((l) => [l.id, l.item, l.n, r2(l.x), r2(l.y), r2(l.z), l.life > 1e6 ? 999 : r2(l.life)]),
         h: S.shots.map((s) => [s.id, s.kind, r2(s.x), r2(s.y), r2(s.vx), r2(s.vy), r2(s.life), s.lob ? 1 : 0, s.wait > 0 ? 1 : 0, s.r ? r2(s.r) : 0]),
       });
@@ -77,7 +77,7 @@ export function createGuest(net) {
     if (m.floor) S.floor = new Map(m.floor.map((k) => [k, 1]));
     S.players.forEach((p, i) => { if (m[`p${i}`]) Object.assign(p, m[`p${i}`]); if (m[`b${i}`]) p.buffs = m[`b${i}`]; });
     for (const id of m.gone || []) for (const [k, b] of S.blocks) if (b.id === id) S.blocks.delete(k);
-    for (const [id, type, x, y, lvl, hp, max, crop, by, rot] of m.set || []) { const k = Sim.key(x, y), old = S.blocks.get(k); if (old?.id !== id) for (const [was, b] of S.blocks) if (b.id === id) S.blocks.delete(was); /* it was moved */ if (old?.id === id) Object.assign(old, { shake: hp < old.hp ? .2 : 0, lvl, hp, max, crop, rot }); else S.blocks.set(k, { id, type, x, y, lvl, hp, max, crop, by, rot, cd: 0 }); }
+    for (const [id, type, x, y, lvl, hp, max, crop, by, rot, fuel, on, live, water, jobs] of m.set || []) { const more = { fuel: fuel ?? 0, on: on ?? 0, live: live ?? 0, water: water ?? 0, jobs: jobs || [] }, k = Sim.key(x, y), old = S.blocks.get(k); if (old?.id !== id) for (const [was, b] of S.blocks) if (b.id === id) S.blocks.delete(was); /* it was moved */ if (old?.id === id) Object.assign(old, { shake: hp < old.hp ? .2 : 0, lvl, hp, max, crop, rot, ...more }); else S.blocks.set(k, { id, type, x, y, lvl, hp, max, crop, by, rot, cd: 0, ...more }); }
   }
   function show(a, b, t, dt) {
     S.left = b.l; S.time = blend(a.t, b.t, t);
@@ -91,7 +91,7 @@ export function createGuest(net) {
     const before = new Map(a.m.map((m) => [m[0], m])), alive = new Map();
     S.mobs = b.m.map((n) => {
       const o = before.get(n[0]) || n, m = mobs.get(n[0]) || { id: n[0], type: TYPES[n[1]], variant: KINDS[n[2]], size: MONSTERS[TYPES[n[1]]].size * VARIANTS[KINDS[n[2]]].size, name: `${VARIANTS[KINDS[n[2]]].name} ${MONSTERS[TYPES[n[1]]].name}`.trim(), t: n[0], angle: n[8], vx: 0, vy: 0 };
-      m.x = blend(o[3], n[3], t); m.y = blend(o[4], n[4], t); m.z = blend(o[5], n[5], t); m.hp = n[6]; m.max = n[7]; m.angle = spin(o[8], n[8], t); m.t += dt; if (n[10]) { m.tier = n[10]; m.cast = n[11]; }
+      m.x = blend(o[3], n[3], t); m.y = blend(o[4], n[4], t); m.z = blend(o[5], n[5], t); m.hp = n[6]; m.max = n[7]; m.angle = spin(o[8], n[8], t); m.t += dt; if (n[12]) m.size = n[12]; if (n[10]) { m.tier = n[10]; m.cast = n[11]; }
       FLAGS.forEach((f, i) => { const on = n[9] >> i & 1; m[f] = f === "bite" ? on ? m.bite > 0 ? Math.max(.01, m.bite - dt) : .25 : 0 : on ? .1 : 0; });
       alive.set(m.id, m); return m;
     });
@@ -132,8 +132,8 @@ export function createGuest(net) {
     },
     // The host is gone for good: go on alone with what this computer knows.
     takeOver() {
-      const old = S.mobs; S.mobs = []; S.shots = [];
-      for (const m of old) { const n = Sim.spawnMonster(S, m.type, m.variant, m.x, m.y); n.hp = Math.min(n.hp, m.hp); }
+      const old = S.mobs; S.mobs = []; S.shots = []; S.plan = S.raider = null; S.catches = S.sunk = 0;
+      for (const m of old) { const n = Sim.spawnMonster(S, m.type, m.variant, m.x, m.y); n.hp = Math.min(n.hp, m.hp); if (MONSTERS[m.type].boat) { const x = m.x - Sim.CENTER, y = m.y - Sim.CENTER; n.side = Math.abs(x) > Math.abs(y) ? x > 0 ? 0 : 2 : y > 0 ? 1 : 3; } }
       for (const l of S.loot) if (l.life >= 999) l.life = 1e9;
       const seed = Math.floor(Math.random() * 2 ** 31); for (const k in S.dice) S.dice[k] = seed + k.length | 0;
       S.nextId = Math.max(S.nextId, ...S.mobs.map((m) => m.id), ...S.loot.map((l) => l.id), ...[...S.blocks.values()].map((b) => b.id)) + 1; S.spawn = 1;

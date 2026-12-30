@@ -1,7 +1,7 @@
 // Every texture and 3D model is made here with code, so there are no image files to load.
 import * as T from "../shared/vendor/three.min.js";
 import { ITEMS, MATERIALS, BLOCKS, GEAR, MONSTERS, VARIANTS, CROPS } from "./data.js";
-import { EXTRA_BLOCKS, EXTRA_GEAR, EXTRA_ITEMS, EXTRA_SHOTS, EARNED_HATS, RAIDER_RAFT, SHOP_BOAT, THINGS } from "./models-extra.js";
+import { EXTRA_BLOCKS, EXTRA_GEAR, EXTRA_ITEMS, EXTRA_SHOTS, EARNED_HATS, RAIDER_BOAT, EXTRA_STATIONS, SHOP_BOAT, THINGS } from "./models-extra.js";
 import { OUTFITS, SKINS } from "./cosmetics.js";
 
 const TAU = Math.PI * 2;
@@ -83,7 +83,7 @@ const materials = {};
 export function materialOf(id) {
   return materials[id] ||= (() => {
     const m = MATERIALS[id] || { tex: "wood", metal: 0, rough: .85, color: "#8a6038" };
-    const glow = { crystal: .35, star: .3, slime: .08 }[id] || 0;
+    const glow = { crystal: .35, ruby: .25, star: .3, slime: .08 }[id] || 0;
     return new T.MeshStandardMaterial({
       map: colorTexture(m.tex, m.color, { iron: .5, wood: .4 }[id] || 0), bumpMap: bump(m.tex), bumpScale: m.metal > .5 ? .8 : 2.5,
       metalness: m.metal, roughness: m.rough, emissive: glow ? m.color : "#000000", emissiveIntensity: glow,
@@ -225,19 +225,22 @@ const OWN_PARTS = {
   coop: () => ({ body: [["box", [.86, .1, .8, .02], [0, .08, 0], [0, 0, 0], WOOD], ["box", [.76, .5, .66, .03], [0, .38, -.03], [0, 0, 0], "#b98a55"], ["cyl", [.16, .16, .03, 14], [0, .4, .31], [TAU / 4, 0, 0], "#2a1a10"], ...[-1, 1].map((q) => ["box", [.56, .07, .84, .02], [q * .22, .76, -.03], [0, 0, q * -.62], "#a33a2c"]), ["ball", [.12, .11, .12], [0, .39, .33], [0, 0, 0], "#fbfaf4"], ["ball", [.08], [0, .5, .37], [0, 0, 0], "#fbfaf4"], ["cone", [.03, .08, 5], [0, .49, .47], [TAU / 4, 0, 0], "#f2a02a"], ["ball", [.02, .05, .04], [0, .59, .37], [0, 0, 0], "#d9303a"], ...[-1, 1].map((q) => ["ball", [.014], [q * .045, .52, .44], [0, 0, 0], "#111111"]), ["box", [.24, .03, .26, .01], [0, .1, .47], [.4, 0, 0], WOOD]] }),
   hammock: () => ({ body: [...[-1, 1].map((q) => ["cyl", [.045, .055, .8, 8], [q * .43, .4, 0], [0, 0, q * -.12], WOOD]), ...[-3, -2, -1, 0, 1, 2, 3].map((i) => ["box", [.125, .03, .52, .01], [i * .115, .24 + i * i * .03, 0], [0, 0, i * .2], i % 2 ? "#f3ead6" : "#d97a4a"]), ["ball", [.09, .06, .18], [-.3, .52, 0], [0, 0, -.5], "#2f9bd6"], ...[-1, 1].map((q) => ["cyl", [.012, .012, .2, 5], [q * .4, .6, 0], [0, 0, q * .5], "#c7b283"])] }),
 };
-Object.assign(OWN_PARTS, EXTRA_BLOCKS);
+Object.assign(OWN_PARTS, EXTRA_BLOCKS); Object.assign(STATION_PARTS, EXTRA_STATIONS);
+// A fire that only burns while the machine works.
+const fireIn = (group, size, x, y, z) => { const f = flame(); f.name = "fire"; f.scale.set(size, size, size * .5); f.position.set(x, y, z); f.visible = false; group.add(f); group.userData.fire = f; };
 const formCache = {};
 export function makeBlock(id) {
   const def = BLOCKS[id], group = new T.Group();
   if (def.station) {
     group.add(sculpt(`station ${id}`, STATION_PARTS[id]));
-    if (id === "campfire") group.add(flame());
+    if (id === "campfire") group.add(flame()); if (id === "furnace") fireIn(group, .62, 0, .1, .42);
     return group;
   }
   if (OWN_PARTS[id]) {
     const p = OWN_PARTS[id]();
     group.add(sculpt(`own ${id}`, () => p.body));
     if (p.head) { const head = group.userData.head = sculpt(`own head ${id}`, () => p.head); head.position.set(...p.headAt); group.add(head); }
+    if (id === "torch") { const f = flame(); f.scale.setScalar(.62); f.position.y = .66; group.add(f); } if (id === "generator") fireIn(group, .34, -.16, .2, .31);
     return group;
   }
   if (def.form === "floor") {
@@ -351,7 +354,7 @@ const GEAR_LOOKS = {
 };
 Object.assign(GEAR_LOOKS, EXTRA_GEAR);
 export function makeGear(id) { // weapons point up, with the hand at (0, 0, 0)
-  const g = GEAR[id], c = ITEMS[g.mat].color, s = { wood: "matte", stone: "matte", crystal: "wet" }[g.mat] || "metal";
+  const g = GEAR[id], c = ITEMS[g.mat].color, s = { wood: "matte", stone: "matte", ruby: "wet", crystal: "wet" }[g.mat] || "metal";
   return sculpt(`gear ${id}`, () => GEAR_LOOKS[id]?.(c) || ({
     club: () => [["cyl", [.09, .035, .62, 9], [0, .24, 0], [0, 0, 0], s === "matte" ? c : "#6b4a2e"], ["ball", [.1, .08, .1], [0, .55, 0], [0, 0, 0], c, s], ["ring", [.09, .025], [0, .42, 0], [TAU / 4, 0, 0], c, s], ["cyl", [.045, .045, .14, 8], [0, 0, 0], [0, 0, 0], "#3d2a1c"]],
     spear: () => [["cyl", [.026, .03, 1.15, 8], [0, .3, 0], [0, 0, 0], "#7a5535"], ["cone", [.075, .28, 4], [0, 1, 0], [0, 0, 0], c, s], ["ring", [.035, .02], [0, .84, 0], [TAU / 4, 0, 0], "#b59a63"]],
@@ -364,7 +367,7 @@ export function makeGear(id) { // weapons point up, with the hand at (0, 0, 0)
     boots: () => [-1, 1].flatMap((q) => [["box", [.17, .2, .19, .04], [q * .12, .14, -.02], [0, 0, 0], c, s], ["box", [.18, .1, .29, .04], [q * .12, .05, .04], [0, 0, 0], shade(c, -.18), s]]),
   })[g.kind]());
 }
-const bootGeo = (id) => sculpt(`boot ${id}`, () => { const g = GEAR[id], c = ITEMS[g.mat].color, s = { wood: "matte", stone: "matte", crystal: "wet" }[g.mat] || "metal"; return [["box", [.18, .2, .2, .04], [0, -.1, -.01], [0, 0, 0], c, s], ["box", [.19, .1, .3, .04], [0, -.2, .05], [0, 0, 0], shade(c, -.18), s]]; });
+const bootGeo = (id) => sculpt(`boot ${id}`, () => { const g = GEAR[id], c = ITEMS[g.mat].color, s = { wood: "matte", stone: "matte", ruby: "wet", crystal: "wet" }[g.mat] || "metal"; return [["box", [.18, .2, .2, .04], [0, -.1, -.01], [0, 0, 0], c, s], ["box", [.19, .1, .3, .04], [0, -.2, .05], [0, 0, 0], shade(c, -.18), s]]; });
 
 /* ---------- The player: torn clothes until you wear armor ---------- */
 
@@ -497,7 +500,7 @@ function humanoid({ skin, shirt = skin, pants = shirt, head, held = [], reach = 
 }
 const ringOf7 = (fn) => Array.from({ length: 7 }, (_, i) => fn(i * TAU / 7));
 const LOOKS = {
-  pirateRaft: (c) => RAIDER_RAFT(c),
+  ...Object.fromEntries(["pirateRaft", "raidBarge", "archerShip", "cannonShip"].map((id, i) => [id, () => RAIDER_BOAT(i + 1, MONSTERS[id].size * 1.12)])),
   archerfish: (c, s = "wet") => ({
     body: [["ball", [.2, .26, .4], [0, .3, 0], [-.25, 0, 0], c, s], ["ball", [.17, .15, .34], [0, .2, .05], [-.25, 0, 0], "#e8eef0", s], ["cone", [.1, .26, 9], [0, .44, .42], [TAU / 4 - .45, 0, 0], shade(c, .15), s], ["ring", [.06, .025], [0, .5, .54], [-.45, 0, 0], "#d98a7a", s], ...[-1, 1].flatMap((q) => EYE(q * .14, .44, .2, .065)), ...[-.12, .04, .2].map((z) => ["ball", [.205, .2, .035], [0, .32 + z * .25, z], [-.25, 0, 0], shade(c, -.4), s]), ["box", [.03, .22, .3, .01], [0, .58, -.12], [-.5, 0, 0], shade(c, -.2), s]],
     limbs: [limb([["box", [.03, .36, .22, .01], [0, 0, -.12], [0, 0, 0], shade(c, -.2), s]], [0, .2, -.4], "y", .5, 8), ...[-1, 1].map((q) => limb([["box", [.2, .02, .14, .01], [q * .1, 0, 0], [0, 0, q * -.4], shade(c, .2), s]], [q * .17, .24, .08], "z", .5 * q, 9, 0))],
@@ -617,6 +620,7 @@ export function makeMonster(type, variant) {
   if (!mobCache.has(id)) {
     const look = LOOKS[def.look || type](v.tint || def.color, variant === "golden" || variant === "armored" ? "metal" : undefined);
     if (type === "kingCrab") look.body.push(["cyl", [.2, .17, .13, 10], [0, .55, -.05], [0, 0, 0], GOLD, "metal"], ...[0, 1, 2, 3, 4].map((i) => ["cone", [.05, .14, 5], [Math.sin(i * TAU / 5) * .17, .67, -.05 + Math.cos(i * TAU / 5) * .17], [0, 0, 0], GOLD, "metal"]));
+    if (variant === "chief") look.body.push(["cyl", [.022, .026, 1.1, 7], [0, .95, -.24], [-.12, 0, 0], "#5a3a20"], ["box", [.44, .3, .02, .006], [.23, 1.32, -.29], [0, .1, 0], "#b9202c"], ["ball", [.06, .06, .02], [.23, 1.33, -.27], [0, .1, 0], "#f3ead6"], ["cone", [.05, .16, 5], [0, 1.56, -.31], [0, 0, 0], GOLD, "metal"]);
     if (variant === "ancient") look.body.push(...[-1, 0, 1].map((x) => ["ball", [.05, .03, .16], [x * .16, .62, -.12], [.4, x, 0], "#4d7a3a", "wet"]));
     mobCache.set(id, look);
   }
@@ -638,7 +642,7 @@ export function moveLimbs(g, t, pace = 1) {
     else l.o.rotation[l.axis] = b["xyz".indexOf(l.axis)] + v;
   }
 }
-export const makeShot = (kind) => ITEMS[kind] && !EXTRA_SHOTS[kind] ? makeItem(kind) : sculpt(`shot ${kind}`, () => ({
+export const makeShot = (kind) => sculpt(`shot ${kind}`, () => ({ // a shot can have the same name as an item, such as "rocket": the shot goes first
   ...EXTRA_SHOTS, bolt: [["ring", [.95, .035], [0, 0, 0], [TAU / 4, 0, 0], "#ffe27a", "glow"], ["ring", [.55, .025], [0, 0, 0], [TAU / 4, 0, 0], "#ffffff", "glow"]],
   arrow: [["cyl", [.018, .018, .5, 6], [0, 0, 0], [TAU / 4, 0, 0], "#a87843"], ["cone", [.04, .12, 6], [0, 0, .3], [TAU / 4, 0, 0], "#aeb4ba", "metal"], ["box", [.09, .01, .1], [0, 0, -.22], [0, 0, 0], "#e8e2cf"]],
 coconut: [["ball", [.14], [0, 0, 0], [0, 0, 0], "#6d4527"], ...[-1, 0, 1].map((i) => ["ball", [.022], [i * .04, .05 + (i ? 0 : -.05), .13], [0, 0, 0], "#2a1a10"])],
@@ -652,7 +656,7 @@ coconut: [["ball", [.14], [0, 0, 0], [0, 0, 0], "#6d4527"], ...[-1, 0, 1].map((i
   harpoon: [["cyl", [.028, .028, .7, 6], [0, 0, 0], [TAU / 4, 0, 0], "#5b6067", "metal"], ["cone", [.08, .2, 4], [0, 0, .42], [TAU / 4, 0, 0], "#aeb4ba", "metal"]],
   ball: [["ball", [.14], [0, 0, 0], [0, 0, 0], "#26282b", "metal"]],
   ink: [["ball", [.13, .13, .17], [0, 0, 0], [0, 0, 0], "#1c1430", "wet"], ["ball", [.07], [.05, .04, -.14], [0, 0, 0], "#1c1430", "wet"]],
-}[kind]));
+}[kind] || ITEM_PARTS[ITEMS[kind].shape](ITEMS[kind].color)));
 const makeBag = () => sculpt("bag", () => [["ball", [.3, .32, .2], [0, .32, 0], [0, 0, 0], "#a3683a"], ["box", [.5, .2, .4, .08], [0, .55, 0], [0, 0, 0], "#8a5229"], ["box", [.34, .2, .1, .04], [0, .22, .19], [0, 0, 0], "#8a5229"], ["box", [.07, .24, .43, .02], [-.13, .5, 0], [0, 0, 0], "#5a3a20"], ["box", [.07, .24, .43, .02], [.13, .5, 0], [0, 0, 0], "#5a3a20"], ["box", [.09, .07, .03, .01], [-.13, .43, .22], [0, 0, 0], "#e0ab35", "metal"], ["box", [.09, .07, .03, .01], [.13, .43, .22], [0, 0, 0], "#e0ab35", "metal"], ["ring", [.1, .025], [0, .68, 0], [0, 0, 0], "#5a3a20"], ["cyl", [.09, .09, .56, 12], [0, .72, -.05], [0, 0, TAU / 4], "#5f7a4a"]]);
 export function makeAnything(id) { return id === "bag" ? makeBag() : BLOCKS[id] ? makeBlock(id) : GEAR[id] ? makeGear(id) : makeItem(id); }
 

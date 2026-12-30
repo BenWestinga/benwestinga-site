@@ -47,7 +47,7 @@ add("phoenix", "legendary", ["night", 30], 1, { gold: 8, slime: 5 }, 4);
 trinket("clockwork", "Clockwork Heart", "iron", "Hit 25% faster", [["rate", "mul", 1.25]]);
 add("clockwork", "epic", ["boss", "foreman"], 1, { iron: 8 }, 3);
 trinket("blackPearl", "Black Pearl", "crystal", "20% chance to hit for double damage", [["crit", "add", .2]]);
-add("blackPearl", "epic", ["quest", "Bring Orla what the fog took"], 1, { crystal: 4, slime: 4 }, 5);
+add("blackPearl", "epic", ["quest", "Bring Mara what the fog took"], 1, { crystal: 4, slime: 4 }, 5);
 trinket("monocle", "Miser's Monocle", "gold", "25% chance to craft for free", [["thrift", "add", .25]]);
 add("monocle", "epic", ["quest", "Become a regular customer of Mara"], 1, { gold: 6 }, 4);
 trinket("krakenEye", "Eye of the Kraken", "star", "Machines do 40% more damage and see further", [["turret", "mul", 1.4], ["turretRange", "mul", 1.2]]);

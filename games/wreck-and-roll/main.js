@@ -53,7 +53,7 @@ function act(name, ...args) {
   if (role === "guest") { if (QUIET.includes(name)) Sim.act(S, P(), name, ...args); line.send({ k: "a", name, args }); } else Sim.act(S, P(), name, ...args);
 }
 let sea;
-const ui = createUi(view, audio, { game: () => S, me: P, act, slot: (i) => { if (mode === "play") useSlot(i); }, key: (id) => controls.key(id), move: startMoving, sea: () => sea });
+const ui = createUi(view, audio, { game: () => S, me: P, act, slot: (i) => { if (mode === "play") useSlot(i); }, key: (id) => controls.key(id), move: startMoving, wire: startWire, sea: () => sea });
 sea = createSeaUi(ui, { game: () => S, me: P, act, mini: (canvas, S) => chart.mini(canvas, S) });
 const { el, pic, button, closeModal } = ui, atlas = createAtlas(ui, knows);
 const account = createAccount(store, { news, profile: (p) => { profile.take(p); learn(p); }, change() { if (mode === "menu" && profile) showMenuRaft(); } });
@@ -71,8 +71,12 @@ function news({ ach, bps }) {
 }
 // You are building as long as the chosen hotbar slot holds a block, or while you move one.
 const building = () => { if (moving) return moving.type; const id = Sim.held(P()); return id && BLOCKS[id] ? id : null; };
-const stopBuilding = () => { if (moving) moving = null; else if (BLOCKS[Sim.held(P())]) act("weapon"); };
-function startMoving(b) { if (BLOCKS[Sim.held(P())]) act("weapon"); moving = { type: b.type, x: b.x, y: b.y, id: b.id }; turn = b.rot || 0; }
+const stopBuilding = () => { wiring = null; if (moving) moving = null; else if (BLOCKS[Sim.held(P())]) act("weapon"); };
+// Laying a wire: first you choose one machine, then you click the other one.
+let wiring = null; function startWire(b) { stopBuilding(); wiring = b; }
+const wireTo = () => { const t = square(), b = t && S.blocks.get(`${t.x},${t.y}`); return b && b.id !== wiring.id && Sim.plugs(b) ? b : null; };
+function plugIn(from) { const t = from === "punch" ? front() : square(), b = t && S.blocks.get(`${t.x},${t.y}`), a = wiring; if (!b || b.id === a.id) { wiring = null; return; } if (!Sim.plugs(b)) { ui.notice("This does not use power"); return audio.play("no"); } act("link", a.x, a.y, b.x, b.y); wiring = null; }
+function startMoving(b) { wiring = null; if (BLOCKS[Sim.held(P())]) act("weapon"); moving = { type: b.type, x: b.x, y: b.y, id: b.id }; turn = b.rot || 0; }
 
 /* ---------- What you have ever seen, for the atlas ---------- */
 const BASIC = ["wood", "plank", "club", "coin"], seen = new Set(store.get("known", BASIC));
@@ -87,7 +91,7 @@ function lookAround() { // everything on your raft and around it
 let scale = 1;
 function resize() {
   scale = innerWidth > 760 && innerHeight > 480 ? Math.max(.85, Math.min(innerWidth / 1366, innerHeight / 768, 3.2)) : 1;
-  document.documentElement.style.setProperty("--ui", scale.toFixed(3)); view.setScale(scale);
+  document.documentElement.style.setProperty("--ui", scale.toFixed(3)); view.setScale(scale); document.body.classList.toggle("roomy", innerWidth / scale >= 960 && innerHeight / scale >= 600 || innerWidth >= 640 && innerHeight <= 480);
 }
 addEventListener("resize", resize); resize();
 
@@ -139,14 +143,14 @@ function put(t) {
 // One button for what you hold: hit, build, eat, plant, throw, repair or fish.
 function use(from) {
   const p = P(), id = Sim.held(p);
-  if (p.steer || p.down) return;
+  if (p.steer || p.down) return; if (wiring) return plugIn(from);
   if (building()) { const t = from === "punch" ? front() : square(); if (t) { drag = `${t.x},${t.y}`; put(t); } return; }
   if (id && !GEAR[id] && !BLOCKS[id]) return act("use", id);
   fighting = true;
 }
 function cancel() { // always the last thing you started
   const p = P(), id = Sim.held(p);
-  if (building()) return stopBuilding(); if (p.steer || p.fish > 0) return act("stop"); if (id && !GEAR[id]) act("weapon");
+  if (building() || wiring) return stopBuilding(); if (p.steer || p.fish > 0 || p.tug > 0) return act("stop"); if (id && !GEAR[id]) act("weapon");
 }
 function useSlot(i) {
   if (ui.isOpen()) { // put what you clicked in the bag into this slot
@@ -154,7 +158,7 @@ function useSlot(i) {
     if (id) { act("assign", i, id); ui.render(); return; }
     ui.close();
   }
-  moving = null;
+  moving = wiring = null;
   const id = P().bar[i]; if (!id) return audio.play("no");
   if (P().sel === i && !GEAR[id]) act("weapon"); else act("select", i);
 }
@@ -163,7 +167,7 @@ function toggleMap() { if (!S.sea) return ui.notice("The map is for the Campaign
 function interact() {
   if (ui.isOpen()) return ui.isOpen().cls === "talk" ? sea.answer() : ui.close();
   const f = !building() && Sim.focus(S, P()); if (!f) return;
-  if (f.kind === "steer") act("steer"); else if (f.kind === "touch") act("touch", f.id); else if (f.kind === "harvest") act("harvest", f.b.x, f.b.y); else if (f.kind === "shop") ui.shop(); else ui.show(f.b);
+  if (wiring) return plugIn("punch"); if (f.kind === "tend") act("tend", f.b.x, f.b.y); else if (f.kind === "steer") act("steer"); else if (f.kind === "touch") act("touch", f.id); else if (f.kind === "harvest") act("harvest", f.b.x, f.b.y); else if (f.kind === "shop") ui.shop(); else ui.show(f.b);
 }
 const DO = { use, cancel, act: interact, bag: toggleBag, map: toggleMap, turn() { if (building()) { turn = (turn + 1) & 3; audio.play("click"); } }, ready() { act("ready"); } };
 function pressed(code) { // a key or a mouse button
@@ -209,7 +213,7 @@ world.addEventListener("pointerdown", (e) => {
   if (mode !== "play") return;
   pointer = at(e); pointed = performance.now();
   if (ui.isOpen()) return ui.close();
-  if (e.pointerType === "touch") { if (building()) use(); return; } // on a phone you tap where a block goes; hitting is the green button
+  if (e.pointerType === "touch") { if (building() || wiring) use(); return; } // on a phone you tap where a block goes; hitting is the green button
   const code = `Mouse${e.button}`; keys.add(code); pressed(code);
 });
 addEventListener("pointerup", (e) => { drag = null; if (e.pointerType === "touch") return; keys.delete(`Mouse${e.button}`); if (!down("use")) fighting = false; });
@@ -295,7 +299,7 @@ function resetCampaign() {
 let cleared = null; // the level you just cleared, waiting for a quiet moment to show it
 function openMap(options) { if (!["play", "map"].includes(mode)) return; ui.close(); stopBuilding(); letGo(); if (P().steer) act("stop"); mode = "map"; cleared = null; audio.play("click"); chart.show({ ...options, away() { if (mode === "map") mode = "play"; } }); }
 function arrive(id, again) { // the raft on the map has reached the next level
-  wipe(() => { act("travel", id, again); view.setGame(S, me, crew); mode = "play"; last = performance.now(); audio.mood("day"); saves.save(S, "checkpoint"); keep(); });
+  wipe(() => { act("travel", id, again ? "again" : ""); view.setGame(S, me, crew); mode = "play"; last = performance.now(); audio.mood("day"); saves.save(S, "checkpoint"); keep(); });
 }
 function showCleared(e) {
   cleared = null; const stars = starsOf(S, e.id), more = e.fresh.length; mode = "map"; letGo(); audio.play("award");
@@ -457,7 +461,7 @@ function showCup() {
 const anySeed = () => Math.floor(Math.random() * 2 ** 31), set = { mine: false, theirs: false }, paint = () => new Promise((done) => { const t = setTimeout(done, 400); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); })); });
 // First the screen that explains the game while everything loads. quick: you just played this, so start at once.
 function prepare(state, newRole, seat, which, quick) {
-  S = state; role = newRole; me = seat; kind = which; letGo(); ui.close(); closeModal(); audio.start(); set.mine = false; if (quick) set.theirs = true; mode = "load"; moving = null;
+  S = state; role = newRole; me = seat; kind = which; letGo(); ui.close(); closeModal(); audio.start(); set.mine = false; if (quick) set.theirs = true; mode = "load"; moving = wiring = null;
   view.setGame(S, me, crew); view.setMenu(true); document.body.classList.remove("in-menu", "night", "soon", "low-health"); document.body.classList.add("preparing");
   const count = async () => { await account.begin(S, friendsRun); if (role === "guest" && line) { if (account.run) line.send({ k: "run", id: account.run }); line.send({ k: "crew", bps: Object.keys(account.p.bps) }); } };
   if (quick) { if (S.mode !== "versus") count(); return begin(); }
@@ -546,24 +550,25 @@ function finish(title, text) {
 
 /* ---------- Loop ---------- */
 const special = {
-  night(e) { audio.mood(e.boss ? "boss" : role === "versus" || role === "cup" ? "duel" : "night"); if (role === "cup" && S.night === 1) ui.card("trophy", "Tournament", "Stay above water!"); ui.banner(`Night ${S.night}`, e.boss ? `${e.boss} is coming ${"★".repeat(e.stars)}${"☆".repeat(3 - e.stars)}` : S.night === 1 ? "Hit the monsters!" : ""); },
+  night(e) { audio.mood(e.boss ? "boss" : role === "versus" || role === "cup" ? "duel" : "night"); if (role === "cup" && S.night === 1) ui.card("trophy", "Tournament", "Stay above water!"); ui.banner(`Night ${S.night}`, S.night === 1 ? "Hit the monsters!" : e.boss ? "" : e.text || ""); },
   merchant() { ui.card("coin", "The merchant is here", "Salty Gus", "#ffc72e"); },
   day() { audio.mood("day"); if (S.sea) { const l = LEVELS[S.sea.level], left = l.nights - S.sea.survived; if (left > 0) ui.banner("Sunrise", `${left} more ${left === 1 ? "night" : "nights"}. Repair what is broken`); } else ui.banner("Sunrise", S.night === 1 ? "Now make things and build" : "Time to build"); keep(); countSoon(); },
+  need(e) { if (e.who === me) ui.notice(e.what === "food" ? "You are getting hungry" : "You are getting thirsty"); }, big() { ui.notice("A strong one is coming"); }, sail() { ui.banner("Raiders!", "Sink their boat, or they keep coming"); }, 
   boarders() { ui.notice("Something climbs on board!"); }, travel(e) { ui.banner(e.name, goalsOf(S, e.id)[0][0]); }, cleared(e) { cleared = { ...e, at: performance.now() + 1300 }; keep(); countSoon(); }, news(e) { ui.card("thing:note", e.small || "", e.text); },
   read(e) { if (e.who === me) sea.read(e); }, talk(e) { if (e.who === me) sea.talk(e.id); }, secret() { ui.card("thing:chest", "You found", "A secret", "#2fd6b0", "award"); },
   checkpoint(e) { ui.banner("The beacon burns", e.name); keep(); countSoon(); },
-  boss(e) { audio.mood("boss"); ui.banner(e.name, ""); }, calm(e) { audio.mood(S.day ? "day" : "night"); ui.notice(`${e.name} goes back to sleep`); },
+  boss(e) { audio.mood("boss"); if (S.sea) ui.banner(e.name, ""); }, calm(e) { audio.mood(S.day ? "day" : "night"); ui.notice(`${e.name} goes back to sleep`); },
   quest(e) { ui.card("thing:note", "Finished", e.name, "#ffc72e"); countSoon(); }, accept(e) { ui.card("thing:note", "New job", e.name); }, part(e) { ui.card(`ship:${e.id}`, "On your raft", e.name, "#8dff9a"); countSoon(); },
   blueprint(e) { const b = RARITY[BLUEPRINTS[e.id].rarity]; ui.card(e.id, `${b[0]} blueprint`, ITEMS[e.id].name, b[1], "award"); countSoon(); },
   finished() { keep(); account.send(S); setTimeout(() => ui.page("The end of the sea", "thing:beaconOn", () => [el("p", "said", "The dark is gone. All beacons burn, and for the first time ships dare to sail here at night."), el("p", "", `You cleared ${Object.keys(S.sea.clear).length} levels. Thank you for sailing!`), el("p", "", "The sea is still yours. There are places nobody has told you about."), button("Sail on", "gold", ui.close)], () => ""), 1800); },
   pickup(e) { if (e.who === me) ui.feed(e.item, e.n); }, no(e) { if (e.who === me) ui.notice(e.text); },
-  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; ui.banner("Boss defeated!"); audio.mood(S.day ? "day" : role === "versus" ? "duel" : "night"); } },
+  hit(e) { if (e.crit && role === "solo") freeze = .035; }, kill(e) { if (e.boss) { if (role === "solo") freeze = .25; if (S.sea) ui.banner("Boss defeated!"); audio.mood(S.day ? "day" : role === "versus" ? "duel" : "night"); } },
   hurt(e) { if (e.who !== me) return; $("danger").classList.add("hit"); setTimeout(() => $("danger").classList.remove("hit"), 90); },
   down(e) { if (e.who === me) { ui.close(); ui.banner("Knocked out", "You return in the morning"); } else ui.banner(`${S.players[e.who].name} is down`, "Hold on until the morning"); },
   ready(e) { if (together() && e.who !== me && e.on) ui.notice(`${S.players[e.who].name} is ready for the night`); },
   over: gameOver,
 };
-const MINE = new Set(["no", "craft", "equip", "pickup", "level", "chosen", "gasp"]); // sounds only for whoever did it
+const MINE = new Set(["need", "bite", "missed", "reel", "drink", "no", "craft", "equip", "pickup", "level", "chosen", "gasp"]); // sounds only for whoever did it
 function flush() {
   const list = S.events.splice(0);
   for (const e of list) { view.event(e); if (!(MINE.has(e.type) && e.who !== undefined && e.who !== me)) audio.play(e.type, e); special[e.type]?.(e); }
@@ -604,12 +609,13 @@ function update(now) { // the game itself, without drawing
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = update(now), still = mode === "menu" || mode === "load"; if (moving && (P().down || S.blocks.get(`${moving.x},${moving.y}`)?.id !== moving.id)) moving = null;
+  const dt = update(now), still = mode === "menu" || mode === "load"; if (wiring && (P().down || S.blocks.get(`${wiring.x},${wiring.y}`)?.id !== wiring.id)) wiring = null; if (moving && (P().down || S.blocks.get(`${moving.x},${moving.y}`)?.id !== moving.id)) moving = null;
   const build = still || P().steer ? null : building(), t = build && mode === "play" && !ui.isOpen() ? square() : null;
-  view.render(freeze > 0 || ["pause", "lost", "map"].includes(mode) && role !== "versus" && !(role === "cup" && line) ? .0001 : Math.min(dt, .05), t ? { id: build, at: t, ok: !problemAt(t), rot: turn } : build ? { id: build } : null);
-  if (!still) { ui.hud(build, scale, !!moving); if (role === "versus") showRival(); }
+  view.render(freeze > 0 || ["pause", "lost", "map"].includes(mode) && role !== "versus" && !(role === "cup" && line) ? .0001 : Math.min(dt, .05), t ? { id: build, at: t, ok: !problemAt(t), rot: turn } : build ? { id: build } : null, wiring && !still ? wireEnd() : null);
+  if (!still) { ui.hud(build, scale, !!moving, !!wiring); if (role === "versus") showRival(); }
   ui.drawPictures(mode === "load" ? 9 : 5);
 }
+function wireEnd() { const b = wireTo(), q = pointer && view.pointAt(pointer.x, pointer.y) || { x: P().x, y: P().y }; return { from: wiring, to: b || { type: "", x: q.x - .5, y: q.y - .5 }, ok: !!b }; }
 function showRival() {
   const r = rival, name = room?.peer?.name || "Your friend", text = !r ? "…" : r.over ? `Sank on night ${r.night}` : `${r.day ? "Day" : "Night"} ${r.night || 1} · level ${r.lvl}`, box = $("rival");
   if (box.dataset.text !== name + text) { box.dataset.text = name + text; box.children[0].textContent = name; box.children[1].textContent = text; }

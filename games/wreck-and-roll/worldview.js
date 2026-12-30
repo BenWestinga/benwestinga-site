@@ -10,7 +10,7 @@ const TAU = Math.PI * 2, REACH = 36; // how far away you still see an island
 const mix = (a, b, t) => a + (b - a) * t;
 // How high the land is. t: 0 in the middle, 1 at the edge.
 const rise = (t) => { if (t >= 1) return -.26 - (t - 1) * 1.7 - (t - 1) ** 2 * 3; const k = Math.max(0, (t - .3) / .7); return .24 - .5 * k * k * (3 - 2 * k) * (.35 + .65 * k); };
-export function heightAt(p, wx, wy) { if (p.barge) return .02; const dx = wx - p.x, dy = wy - p.y; return rise(Math.hypot(dx, dy) / edge(p, Math.atan2(dy, dx))) - (p.reef ? .8 : 0); }
+export function heightAt(p, wx, wy) { const dx = wx - p.x, dy = wy - p.y; return rise(Math.hypot(dx, dy) / edge(p, Math.atan2(dy, dx))) - (p.reef ? .8 : 0); }
 
 function landGeometry(p) { // rings of points around the middle, coloured from grass to wet sand
   const [sand, grass] = ZONES[zoneAt(p.x, p.y)].land, rings = [0, .16, .3, .4, .5, .6, .7, .8, .88, .94, 1, 1.06, 1.14, 1.28, 1.5], n = 84, pos = [], col = [], uv = [], index = [], c = new T.Color(), a = new T.Color(sand), b = new T.Color(p.sand ? shade(sand, -.12) : grass), wet = new T.Color(shade(sand, -.27)), under = new T.Color(ZONES[zoneAt(p.x, p.y)].water[1]).multiplyScalar(.8);
@@ -75,8 +75,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
   function stateOf(t) { const s = S.sea, done = s.done[t.id]; return t.t === "chest" ? done ? "chestOpen" : "chest" : t.t === "gate" ? done ? "gateOpen" : "gate" : t.t === "machine" ? t.look || (done ? "machineOn" : "machine") : t.t === "beacon" ? done ? "beaconOn" : "beacon" : t.t === "dig" ? done ? "dugSpot" : "digSpot" : { stone: "stone", note: "note", totem: "totemStone", altar: "altar", board: "board", poke: t.look, snag: t.look, npc: t.look, deco: t.look }[t.t]; }
   function makePlace(p) {
     const g = new T.Group(), v = { p, g, things: new Map(), trees: [], finds: [] };
-    if (p.barge) g.add(look("barge"));
-    else {
+    {
       const land = v.land = new T.Mesh(landGeometry(p), basics().matte); land.receiveShadow = true; g.add(land); if (!p.reef && !p.sand) g.add(v.grass = grassOn(p));
       const { wild, finds } = natureOf(p), lay = (o, n, size) => { o.position.set(n.x - p.x, heightAt(p, n.x, n.y), n.y - p.y); o.rotation.y = n.turn; o.scale.setScalar(size * (.88 + (n.turn * 7 % 1) * .3)); g.add(o); return o; };
       for (const n of wild) { const o = lay(look(n.type), n, n.size || 1); if (TALL.has(n.type)) { const meshes = []; o.traverse((m) => { if (m.isMesh) meshes.push([m, m.material]); }); v.trees.push({ n, meshes, thin: false }); } }
@@ -144,7 +143,7 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
     // Height of whatever is under this spot, or null for open water.
     ground(x, y) {
       if (!S?.sea || S.floor.has(key(x, y))) return S ? 0 : null;
-      for (const { p } of places.values()) { const { x: wx, y: wy } = toWorld(S, x, y), d = Math.hypot(p.x - wx, p.y - wy); if (d < p.r * 1.3 + 3 && (p.barge ? Math.abs(p.x - wx) < 2.8 && Math.abs(p.y - wy) < 2.2 : d < edge(p, Math.atan2(wy - p.y, wx - p.x)))) return p.reef ? null : heightAt(p, wx, wy); }
+      for (const { p } of places.values()) { const { x: wx, y: wy } = toWorld(S, x, y), d = Math.hypot(p.x - wx, p.y - wy); if (d < p.r * 1.3 + 3 && d < edge(p, Math.atan2(wy - p.y, wx - p.x))) return p.reef ? null : heightAt(p, wx, wy); }
       return null;
     },
     get flashing() { return flash; },
@@ -156,8 +155,8 @@ export function createWorldView(scene, shared, tools) { // tools: burst, ring
       let made = 0; for (const p of near) { if (!places.has(p.id)) { if (made++) continue; places.set(p.id, makePlace(p)); } } // one new island per frame, so sailing stays smooth
       let n = 0;
       for (const v of places.values()) {
-        const { x, y: z } = toLocal(S, v.p.x, v.p.y); v.g.position.set(x, v.p.barge ? -.02 + Math.sin(time * .9) * .03 : 0, z); v.g.rotation.y = s.a; refresh(v, dt, time, me);
-        if (!v.p.barge && n < 6) { shared.isle.value[n].set(x, z, v.p.r, (v.p.s ?? 0) + (v.p.reef ? 100 : 0)); n++; }
+        const { x, y: z } = toLocal(S, v.p.x, v.p.y); v.g.position.set(x, 0, z); v.g.rotation.y = s.a; refresh(v, dt, time, me);
+        if (n < 6) { shared.isle.value[n].set(x, z, v.p.r, (v.p.s ?? 0) + (v.p.reef ? 100 : 0)); n++; }
       }
       shared.isles.value = n; shared.drift.value.set(s.x, s.y); shared.heading.value = s.a;
       if (ship) { const mast = ship.getObjectByName("mast"), sail = mast && Math.sin(time * 1.3) * .05; if (mast) mast.rotation.y = sail; const radar = ship.getObjectByName("radar"); if (radar) radar.rotation.y = time * 1.6; }

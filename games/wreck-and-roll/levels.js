@@ -12,7 +12,7 @@ const night = (id, name, x, y, from, sky, more = {}) => add(id, name, x, y, from
 // Coconut Sea
 isle("coco", []); isle("gullRock", ["coco"]); isle("tangle", ["coco"]);
 night("firstDark", "The First Dark", 326, 519, ["coco"], "calm", { long: 40 });
-isle("market", ["firstDark"]); isle("crown", ["market", "tangle"]); isle("raidersNest", ["market"]); isle("pelican", ["gullRock", "raidersNest"]);
+isle("crown", ["firstDark", "tangle"]); isle("raidersNest", ["firstDark"]); isle("market", ["crown"]); isle("pelican", ["gullRock", "raidersNest"]);
 isle("wreckAda", ["tangle"]); isle("turtleReef", ["wreckAda"], { needs: "diving" });
 isle("duckPond", ["pelican"], { secret: "path.duck" }); isle("clamGarden", ["turtleReef"], { secret: "radar" });
 // Misty Waters
@@ -37,7 +37,7 @@ isle("smithy", ["ashNight"]); isle("forge", ["ashNight"]); isle("ashHaven", ["sm
 // The Abyss
 night("noStars", "A Night without Stars", 268, 160, ["greatLock"], "fog", { nights: 2, hard: -5 });
 isle("spireC", ["noStars"]); isle("spireA", ["spireC"]); isle("spireB", ["spireC"]); isle("nameless", ["spireA"], { secret: "path.nameless" });
-night("longNight", "The Longest Night", 345, 82, ["spireB", "spireA"], "storm", { nights: 2, hard: -6 });
+night("longNight", "The Longest Night", 345, 82, ["spireB", "spireA"], "storm", { nights: 2, hard: -7 });
 isle("lastLight", ["longNight"]);
 
 export const LEVEL_IDS = Object.keys(LEVELS);

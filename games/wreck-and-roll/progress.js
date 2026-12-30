@@ -138,9 +138,8 @@ add("secrets", [
   ["hiddenAll", "It was there all along", "Find every hidden place in one campaign", "thing:spire", 5, m("hiddenPlaces", HIDDEN_PLACES), gives("pet:ghostling")],
   ["readAll", "Bookworm", "Read all old writings and notes in one campaign", "thing:elder", 3, m("read", 9)],
   ["duckFriend", "Squeak", "Make a very big friend on a very small island", "duck", 3, a("flag.duck", 1), hidden("pet:duckling", "title:squeak", "badge:duck")],
-  ["stranger3", "We meet again", "Talk to the stranger 3 times", "thing:stranger", 3, t("stranger", 3), hidden("color:ember")],
   ["lanterns", "Lights in the water", "Survive a Lantern Night", "shelf", 3, t("night.lantern", 1), hidden("frame:lantern")],
-  ["greenMoon", "Green cheese", "Survive a Green Moon", "chili", 3, t("night.green", 1), hidden()],
+  ["greenMoon", "Green cheese", "Survive a Green Moon", "chili", 3, t("night.green", 1), hidden("color:ember")],
   ["forgottenDown", "Remembered", "Beat what everybody forgot", "mob:forgotten:normal", 5, t("kill.forgotten", 1), hidden("title:forgotten", "sail:violet", "flag:abyss")],
   ["stargazer", "Stargazer", "Have 25 stars pass through your hands in one game", "star", 4, m("stars", 25), hidden("badge:star")],
 ]);

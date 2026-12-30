@@ -21,8 +21,7 @@ export function createSeaUi(ui, api) {
     if (q.reward) card.append(el("small", "", "You get"), goods(q.reward)); if (q.bp && !S.bps.includes(q.bp)) card.append(bpLine(q.bp));
     return card;
   }
-  const thing = (id) => id === "merchant" ? { t: "npc", id, name: "Salty Gus", look: "fisher", ...Sea.MERCHANT, trades: ["here"] } : id === "stranger" ? stranger() : Sea.findThing(id);
-  function stranger() { const S = api.game(); for (const p of Sea.nearPlaces(S)) { const t = Sea.thingsOf(S, p).find((q) => q.id === "stranger"); if (t) return t; } return null; }
+  const thing = (id) => Sea.findThing(id);
 
   /* ---------- Conversations: you choose what you say ---------- */
   let chat = null, replies = [], at = 0, turns = 0; // replies: what you can say now; at: the one you have chosen with the keys

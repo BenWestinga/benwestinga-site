@@ -147,7 +147,7 @@ export function createChart(ui, api) { // api: game(), go(id, again), reset(), s
       const g = canvas.getContext("2d"), l = levelOf(S), z = ZONES[l.zone], k = w / (S.sea.room * 2.25), X = (x) => w / 2 + (x - l.x) * k, Y = (y) => w / 2 + (y - l.y) * k, dot = (x, y, r, color) => { g.fillStyle = INK; g.beginPath(); g.arc(X(x), Y(y), (r + 1.4) * d, 0, TAU); g.fill(); g.fillStyle = color; g.beginPath(); g.arc(X(x), Y(y), r * d, 0, TAU); g.fill(); };
       g.fillStyle = "#c9d6de"; g.fillRect(0, 0, w, w); const s = S.sea.room * k; g.fillStyle = z.water[1]; g.beginPath(); g.roundRect(w / 2 - s, w / 2 - s, s * 2, s * 2, 10 * d); g.fill();
       if (l.place) { const p = isle(l.id, k / GROW); g.drawImage(p, w / 2 - p.width / 2, w / 2 - p.height / 2 / .86, p.width, p.height / .86); for (const t of thingsOf(S, l.place)) if (t.t === "npc") dot(l.x + t.x, l.y + t.y, 3, "#8dff9a"); }
-      if (S.sea.merchant) dot(S.sea.merchant.x, S.sea.merchant.y, 3.4, "#ffd23d"); if (S.sea.event && S.sea.event.kind !== "raid") dot(S.sea.event.x, S.sea.event.y, 3.4, "#7fe0ff");
+      if (S.sea.event && S.sea.event.kind !== "raid") dot(S.sea.event.x, S.sea.event.y, 3.4, "#7fe0ff");
       for (const m of S.mobs) { const at = toWorld(S, m.x, m.y); dot(at.x, at.y, m.altar ? 4.5 : 2.4, "#ff5a4a"); }
       const me = S.players[0]; if (!S.floor.has(`${Math.floor(me.x)},${Math.floor(me.y)}`)) { const at = toWorld(S, me.x, me.y); dot(at.x, at.y, 3, "#ffffff"); }
       const r = 7 * d; g.save(); g.translate(X(S.sea.x + CENTER), Y(S.sea.y + CENTER)); g.rotate(S.sea.a); g.beginPath(); g.moveTo(0, -r * 1.35); g.lineTo(r, r); g.lineTo(0, r * .5); g.lineTo(-r, r); g.closePath(); g.fillStyle = "#ffffff"; g.strokeStyle = INK; g.lineWidth = 3 * d; g.stroke(); g.fill(); g.restore();
